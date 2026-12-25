@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+import deep_analysis as deep
 from intelligence import (
     analog_forecast,
     analyze_news,
@@ -30,7 +31,6 @@ from market_data import (
 from ui_common import (
     HORIZON_LABELS,
     HORIZONS,
-    NEWS_LIMIT,
     chart_frame,
     fan_chart,
     render_news,
@@ -54,6 +54,7 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
             macro_series.get("BAMLH0A0HYM2"),
         )
         macro_risk = model["total"] if model is not None else None
+        deep_ctx = deep.market_context()
         infos = load_info_many(tuple(symbols))
         news_map = load_news_many(tuple(symbols))
         rows = []
@@ -71,7 +72,8 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
             fund = fundamental_view(infos.get(symbol, {}))
             news = analyze_news(news_map.get(symbol, []))
             news_score = news["score"] if news["count"] else None
-            comp = composite_score(score / 4 * 100, fund["score_pct"], news_score, macro_risk)
+            deep_item = deep.symbol_deep(symbol, close, infos.get(symbol, {}), deep_ctx)
+            comp = composite_score(score / 4 * 100, fund["score_pct"], news_score, macro_risk, deep_item["score"])
             plan = trade_plan(frame, fund, macro_risk, comp["label"])
             last = frame.iloc[-1]
             year = float(close.iloc[-1] / close.iloc[-252] - 1) * 100 if len(close) >= 252 else None
@@ -84,6 +86,7 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                     "امتیاز کل": None if comp["score"] is None else round(comp["score"]),
                     "فنی": score,
                     "بنیادی ٪": None if fund["score_pct"] is None else round(fund["score_pct"]),
+                    "رابطه بازار": None if deep_item["score"] is None else round(deep_item["score"]),
                     "اخبار": news["label"] if news["count"] else "—",
                     "قیمت": round(float(last.close), 2),
                     "تغییر روز ٪": round(day_change(close) * 100, 2),
@@ -101,6 +104,7 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                 "news": news,
                 "comp": comp,
                 "plan": plan,
+                "deep": deep_item,
             }
         if not rows:
             st.warning("نمادی با سابقه‌ی کافی برای امتیازدهی پیدا نشد.", title="فهرست سهام")
@@ -127,7 +131,7 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                     min_value=0,
                     max_value=100,
                     format="%d",
-                    help="از ۱۰۰؛ فنی ۴۰٪، بنیادی ۳۰٪، اخبار ۱۵٪ و محیط کلان ۱۵٪",
+                    help="از ۱۰۰؛ فنی ۳۵٪، بنیادی ۳۰٪، اخبار ۱۵٪، محیط کلان ۱۰٪ و رابطه بازار ۱۰٪",
                 ),
                 "فنی": st.column_config.ProgressColumn(
                     min_value=0,
@@ -141,7 +145,13 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                     format="%.0f",
                     help="سهم شرط‌های بنیادی برقرار از شرط‌های قابل بررسی؛ بر پایه‌ی اعداد خود شرکت و ارزش منصفانه‌ی برآوردی",
                 ),
-                "اخبار": st.column_config.TextColumn(help="لحن عنوان‌های خبری بر پایه‌ی کلمات کلیدی"),
+                "رابطه بازار": st.column_config.ProgressColumn(
+                    min_value=0,
+                    max_value=100,
+                    format="%d",
+                    help="اثر تخمینی ۲۰ روزه‌ی دلار، بازده اوراق، نفت، طلا، نوسان و ین روی نماد؛ از بتای تاریخی و حرکت اخیر محرک‌ها",
+                ),
+                "اخبار": st.column_config.TextColumn(help="لحن وزندار عنوان‌های خبری بر پایه‌ی واژه‌ها، دسته و تازگی"),
                 "قیمت": st.column_config.NumberColumn(format="%,.2f"),
                 "تغییر روز ٪": st.column_config.NumberColumn(format="%+.2f"),
                 "بازده یک‌ساله ٪": st.column_config.NumberColumn(format="%+.1f"),
@@ -150,7 +160,7 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
             },
         )
         st.caption(
-            "نظر کلی ترکیبی از چهار بخش است: فنی ۴۰٪، بنیادی ۳۰٪، اخبار ۱۵٪ و محیط کلان ۱۵٪."
+            "نظر کلی ترکیبی از پنج بخش است: فنی ۳۵٪، بنیادی ۳۰٪، اخبار ۱۵٪، محیط کلان ۱۰٪ و رابطه بازار ۱۰٪."
             " هر بخشی که داده نداشته باشد، وزنش بین بقیه پخش می‌شود."
         )
         for problem in problems:
@@ -261,7 +271,9 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                 icon=":material/newspaper:",
             )
 
-    tab_tech, tab_fund, tab_outlook, tab_plan = st.tabs(["تکنیکال", "بنیادی و اخبار", "چشم‌انداز", "خرید و فروش"])
+    tab_tech, tab_fund, tab_outlook, tab_plan, tab_deep = st.tabs(
+        ["تکنیکال", "بنیادی و اخبار", "چشم‌انداز", "خرید و فروش", "رابطه و ارزش‌گذاری"]
+    )
 
     with tab_tech:
         with st.container(horizontal=True):
@@ -409,8 +421,8 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                 render_news(news)
                 if news["count"]:
                     st.caption(
-                        f"لحن کلی: {news['label']} ({news['count']} خبر؛ {news['positive']} نشانه‌ی مثبت"
-                        f" و {news['negative']} نشانه‌ی منفی). این تحلیل ساده بر پایه‌ی کلمات کلیدی است."
+                        f"لحن وزندار: {news['label']} ({news['count']} خبر؛ شاخص تاثیر {news['impact_index']} از ۱۰۰)."
+                        " هر خبر بر پایه‌ی لحن واژه‌ها، دسته، شدت و تازگی وزن دارد؛ اثر و افق اثر هر خبر روی کارت آن آمده است."
                     )
 
     with tab_outlook:
@@ -606,3 +618,47 @@ def markets_panel(symbols: tuple[str, ...], window_days: int, horizon: int) -> N
                 "نواحی از ارزش منصفانه‌ی برآوردی، میانگین ۲۰۰روزه، کف و سقف ۵۲ هفته و نوسان (ATR) ساخته شده‌اند."
                 " روشی تقریبی است و توصیه‌ی قطعی خرید یا فروش نیست."
             )
+
+    with tab_deep:
+        deep_item = item.get("deep") or {}
+        st.caption(
+            "رابطه‌های این نماد با دلار، بازده اوراق ۱۰ ساله، نفت، طلا، نوسان و ین، و نسبت‌های ارزش‌گذاری آن"
+            " در کنار بازده اوراق. برای نقشه‌ی کامل بازار به تب «تحلیل عمیق» برو."
+        )
+        score = deep_item.get("score")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            if score is not None:
+                color = "green" if score >= 60 else "red" if score < 40 else "gray"
+                extra_text = (
+                    f" · اثر تخمینی ۲۰ روزه {deep_item['expected_20d'] * 100:+.1f}٪"
+                    if deep_item.get("expected_20d") is not None
+                    else ""
+                )
+                st.badge(
+                    f"امتیاز رابطه‌ی بازار: {score:.0f} از ۱۰۰{extra_text}",
+                    color=color,
+                    icon=":material/hub:",
+                )
+                st.caption("از بتای تاریخی نماد به هر محرک و حرکت ۲۰ روزه‌ی همان محرک ساخته شده است.")
+        for line in deep_item.get("lines", []):
+            st.markdown(f"- {line}")
+        if deep_item.get("betas"):
+            beta_frame = pd.DataFrame(deep_item["betas"])
+            st.dataframe(
+                beta_frame,
+                hide_index=True,
+                key="detail_deep_betas",
+                height=min(320, 38 * len(beta_frame) + 44),
+                alt=f"حساسیت {symbol} به محرک‌های بازار و اثر تخمینی ۲۰ روزه‌ی هر کدام",
+                column_config={
+                    "همبستگی": st.column_config.NumberColumn(format="%.2f"),
+                    "بتا": st.column_config.NumberColumn(format="%.2f"),
+                    "اثر تخمینی ۲۰ روزه ٪": st.column_config.NumberColumn(format="%+.2f"),
+                },
+            )
+        valuation = deep_item.get("valuation") or {}
+        if valuation.get("lines"):
+            with st.card("خوانش ارزش‌گذاری", icon=":material/balance:"):
+                for line in valuation["lines"]:
+                    st.markdown(f"- {line}")
+        st.caption("روابط آماری با تغییر رژیم اقتصادی عوض می‌شوند؛ این تحلیل‌ها توصیه‌ی قطعی خرید یا فروش نیستند.")
