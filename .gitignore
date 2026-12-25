@@ -4,3 +4,4 @@ custom/__pycache__/
 .venv/
 backups/
 *.pyc
+paper_account.json

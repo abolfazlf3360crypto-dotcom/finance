@@ -8,7 +8,9 @@ from ui_ai import ai_panel
 from ui_backtest import backtest_panel
 from ui_common import HORIZONS, WINDOWS, apply_style, parse_symbols
 from ui_dashboard import overview_panel, recession_panel, snapshot_panel
+from ui_deep import deep_panel
 from ui_markets import markets_panel
+from ui_paper import paper_panel
 from ui_settings import settings_panel
 
 st.set_page_config(page_title="دیده‌بان بازار", layout="wide")
@@ -16,8 +18,9 @@ apply_style()
 
 st.title("دیده‌بان بازار", icon=":material/monitoring:", anchor=False, text_alignment="right")
 st.caption(
-    "تحلیل کلان، فیلتر رکود، بنیادی و تکنیکال، نقشه‌ی خرید و فروش، هوش مصنوعی، بک‌تست و تنظیمات."
-    " قیمت، بنیادی و اخبار از یاهو و شاخص‌های اقتصادی از FRED است."
+    "تحلیل کلان، فیلتر رکود، بنیادی و تکنیکال، نقشه‌ی خرید و فروش، تحلیل عمیق رابطه‌ها و اخبار،"
+    " هوش مصنوعی، بک‌تست، آزمون دائم دمو و تنظیمات."
+    " قیمت، بنیادی و اخبار از یاهو، شاخص‌های اقتصادی از FRED و خبرهای کلان از چند فید است."
 )
 
 if "pending_symbols" in st.session_state:
@@ -71,8 +74,8 @@ chosen = parse_symbols(symbols_text)
 chosen_tuple = tuple(chosen)
 horizon_days = HORIZONS[horizon_label]
 
-tab_dash, tab_ai, tab_bt, tab_adaptive, tab_settings = st.tabs(
-    ["داشبورد", "هوش مصنوعی", "بک تست و حساب دمو", "موتور تطبیقی", "تنظیمات"]
+tab_dash, tab_deep, tab_ai, tab_bt, tab_paper, tab_adaptive, tab_settings = st.tabs(
+    ["داشبورد", "تحلیل عمیق", "هوش مصنوعی", "بک تست و حساب دمو", "آزمون دائم دمو", "موتور تطبیقی", "تنظیمات"]
 )
 
 with tab_dash:
@@ -101,6 +104,10 @@ with tab_dash:
         with st.skeleton(height=420):
             markets_panel(chosen_tuple, WINDOWS[window_label], horizon_days)
 
+with tab_deep:
+    st.header("تحلیل عمیق: اخبار، رابطه‌ی بازارها و ارزش‌گذاری", icon=":material/hub:", anchor=False, text_alignment="right")
+    deep_panel(chosen_tuple)
+
 with tab_ai:
     st.header("تحلیل با هوش مصنوعی", icon=":material/auto_awesome:", anchor=False, text_alignment="right")
     ai_panel(chosen_tuple, horizon_days)
@@ -108,6 +115,10 @@ with tab_ai:
 with tab_bt:
     st.header("بک تست و حساب دمو", icon=":material/science:", anchor=False, text_alignment="right")
     backtest_panel(chosen_tuple)
+
+with tab_paper:
+    st.header("آزمون دائم حساب دمو تا مشخص شدن ستاپ معاملاتی", icon=":material/play_circle:", anchor=False, text_alignment="right")
+    paper_panel(chosen_tuple)
 
 with tab_adaptive:
     st.header("موتور تطبیقی چنداستراتژی", icon=":material/autorenew:", anchor=False, text_alignment="right")
