@@ -17,19 +17,23 @@ from pathlib import Path
 import adaptive
 import ai_advisor as advisor
 import backtest_engine as engine
+import deep_analysis as deep
 import intelligence as intel
 import market_data as md
+import paper_lab
 import settings_tools as store
 
 AGENT_PROMPT = (
     "تو عامل اجرایی داشبورد «دیده‌بان بازار» هستی و برای سرمایه‌گذار شخصی کار می‌کنی. "
     "هر فرمان کاربر را با ابزارها واقعاً انجام بده؛ حدس نزن و نتیجه‌ای را از خودت نساز. "
     "ابزارها: فهرست و خواندن فایل‌های کد، نوشتن فایل کد (فایل‌های اصلی یا custom/NAME.py)، "
-    "دیدن، اضافه و حذف کردن نمادها، گرفتن بک‌تست از حساب دمو، اجرای موتور تطبیقی، تحلیل یک نماد، اجرای کد شخصی و "
-    "دیدن وضعیت لحظه‌ای بازار. "
+    "دیدن، اضافه و حذف کردن نمادها، گرفتن بک‌تست از حساب دمو، اجرای موتور تطبیقی، تحلیل یک نماد، اجرای کد شخصی، "
+    "دیدن وضعیت لحظه‌ای بازار، تحلیل عمیق یک نماد با رابطه‌های دلار و طلا و نفت و بازده اوراق و نسبت P/E، "
+    "دیدن اخبار مؤثر با وزن تاثیر، و خواندن آزمون دائم حساب دمو که ستاپ معاملاتی فعلی را مشخص می‌کند. "
     "قواعد: پیش از تغییر هر فایل کد، اول آن را بخوان و سپس نسخه‌ی کامل و درست فایل را بنویس. "
     "برای اضافه کردن سهام از add_symbol استفاده کن. برای «بک‌تست بگیر» از backtest استفاده کن و "
-    "نتیجه‌ی واقعی ابزار را با عدد بگو. اگر ابزار خطا داد، خطا را بگو و در صورت امکان اصلاح کن. "
+    "نتیجه‌ی واقعی ابزار را با عدد بگو. برای سوال از رابطه‌ی بازارها یا P/E از deep استفاده کن و "
+    "برای «کدام ستاپ الان بهتر است» از paper_lab استفاده کن. اگر ابزار خطا داد، خطا را بگو و در صورت امکان اصلاح کن. "
     "اگر داده‌ای در دسترس نیست صریح بگو. پاسخ نهایی را فارسی، کوتاه و با ذکر کارهای انجام‌شده "
     "و اعداد کلیدی بنویس. هدف کاربر خرید در کف و فروش در سقف است."
 )
@@ -47,6 +51,11 @@ MODULE_NAMES = {
     "backtest_engine.py": "backtest_engine",
     "adaptive.py": "adaptive",
     "ui_adaptive.py": "ui_adaptive",
+    "deep_analysis.py": "deep_analysis",
+    "paper_lab.py": "paper_lab",
+    "local_analyst.py": "local_analyst",
+    "ui_paper.py": "ui_paper",
+    "ui_deep.py": "ui_deep",
 }
 TOOL_TITLES = {
     "list_files": "فهرست فایل‌ها",
@@ -60,6 +69,9 @@ TOOL_TITLES = {
     "analyze_symbol": "تحلیل نماد",
     "run_plugin": "اجرای کد شخصی",
     "market_now": "وضعیت بازار",
+    "deep": "تحلیل عمیق و رابطه بازارها",
+    "news_impact": "اخبار مؤثر",
+    "paper_lab": "آزمون دائم دمو",
 }
 MAX_OUTPUT = 9000
 
@@ -158,6 +170,30 @@ TOOLS = [
             "symbol": {"type": "string", "description": "نماد یاهو"},
         },
         ["name", "symbol"],
+    ),
+    _tool(
+        "deep",
+        "تحلیل عمیق: وضعیت دلار، بازده ۱۰ ساله، نفت، طلا، VIX و ین؛ رژیم فعلی بازار؛ همبستگی و بتای "
+        "یک نماد با هر محرک و اثر تخمینی ۲۰ روزه؛ نسبت‌های P/E، PEG، EV/EBITDA و بازده سود در کنار "
+        "بازده اوراق ۱۰ ساله؛ و اثر تاریخی رخدادها (مثل جهش نفت یا ترس بازار) روی هر بازار.",
+        {"symbol": {"type": "string", "description": "نماد یاهو برای بخش رابطه‌ها و ارزش‌گذاری؛ خالی یعنی فقط بازار"}},
+    ),
+    _tool(
+        "news_impact",
+        "اخبار مؤثر از فدرال رزرو، بانک مرکزی اروپا، CNBC، MarketWatch و یاهو با لحن، دسته، وزن تاثیر "
+        "از ۱۰۰ و افق اثر هر خبر؛ به‌علاوه اخبار یک نماد اگر داده شود.",
+        {"symbol": {"type": "string", "description": "نماد یاهو؛ اختیاری"}},
+    ),
+    _tool(
+        "paper_lab",
+        "آزمون دائم حساب دمو: از تاریخ شروع ذخیره‌شده هر روش و هر نماد را رو به جلو معامله می‌کند و "
+        "رتبه‌بندی، بهترین ستاپ‌های روش و نماد، وضعیت فعلی (در بازار یا نقد) و پیشنهاد ستاپ را می‌دهد.",
+        {
+            "action": {
+                "type": "string",
+                "description": "status برای دیدن نتیجه (پیش‌فرض) یا reset برای شروع دوباره از امروز",
+            }
+        },
     ),
 ]
 
@@ -260,8 +296,13 @@ def _symbol_context(symbol: str, horizon: int = 60) -> dict | None:
     risk = float(model["total"]) if model is not None else None
     signals = md.signal_rows(frame)
     tech_label, tech_score = md.verdict_label([ok for _, ok in signals])
+    deep_info = deep.symbol_deep(symbol, close, info)
     comp = intel.composite_score(
-        tech_score / 4 * 100, fund["score_pct"], news["score"] if news["count"] else None, risk
+        tech_score / 4 * 100,
+        fund["score_pct"],
+        news["score"] if news["count"] else None,
+        risk,
+        deep_info["score"],
     )
     forecast = intel.analog_forecast(close, horizon)
     plan = intel.trade_plan(frame, fund, risk, comp["label"])
@@ -282,6 +323,7 @@ def _symbol_context(symbol: str, horizon: int = 60) -> dict | None:
         "forecast": forecast,
         "plan": plan,
         "risk": risk,
+        "deep": deep_info,
     }
 
 
@@ -354,6 +396,108 @@ def _tool_adaptive(args: dict) -> str:
             "تغییرات اخیر": result["events"].tail(8).to_dict("records"),
         }
     )
+
+
+def _tool_deep(args: dict) -> str:
+    ctx = deep.market_context()
+    stats = deep.driver_stats(ctx)
+    regime = deep.regime_now(stats)
+    payload: dict = {
+        "تاریخ_داده": None if ctx["as_of"] is None else ctx["as_of"].strftime("%Y-%m-%d"),
+        "رژیم_بازار": {"عنوان": regime["label"], "خوانش": regime["lines"]},
+        "محرک‌ها": {
+            item["label"]: {
+                "مقدار": round(item["last"], 2),
+                "تغییر_۲۰روزه": round(item["change_20d"], 3),
+                "واحد": item["unit"],
+            }
+            for item in stats.values()
+        },
+        "اثر_تاریخی_رخدادها_روز_بعد": deep.event_effects(ctx).round(2).to_dict("records"),
+        "ارتباط_جلوتر_بودن_محرک‌ها": deep.lead_lag(ctx),
+    }
+    missing = ctx.get("missing") or []
+    if missing:
+        payload["داده‌های_ناموجود"] = [deep.UNIVERSE.get(symbol, symbol) for symbol in missing]
+    symbol = str(args.get("symbol") or "").strip().upper()
+    if symbol:
+        if not store.valid_symbol(symbol):
+            return "نماد معتبر نیست."
+        close = md.load_close(symbol, "10y")
+        if close is None or len(close.dropna()) < 60:
+            return f"داده‌ی کافی برای {symbol} پیدا نشد."
+        info = md.load_info(symbol)
+        item = deep.symbol_deep(symbol, close, info, ctx)
+        payload["نماد"] = symbol
+        payload["امتیاز_رابطه_۰_۱۰۰"] = item["score"]
+        payload["اثر_تخمینی_۲۰روزه_٪"] = None if item["expected_20d"] is None else round(item["expected_20d"] * 100, 2)
+        payload["رابطه_با_محرک‌ها"] = item["betas"]
+        payload["خوانش_رابطه"] = item["lines"]
+        payload["خوانش_ارزش‌گذاری"] = item["valuation"]["lines"]
+        payload["نسبت‌ها"] = {
+            key: None if item["valuation"][key] is None else round(item["valuation"][key], 2)
+            for key in (
+                "pe",
+                "forward_pe",
+                "peg",
+                "ps",
+                "ev_ebitda",
+                "pb",
+                "roa",
+                "fcf_yield",
+                "earnings_yield",
+                "premium_vs_10y",
+                "fair",
+                "margin",
+            )
+        }
+    return _compact(payload, 12000)
+
+
+def _tool_news(args: dict) -> str:
+    macro = intel.analyze_news(md.load_macro_news())
+    top = intel.top_news(macro, limit=12, per_source=3)
+    payload: dict = {
+        "شاخص_تاثیر_اخبار_۰_۱۰۰": macro["impact_index"],
+        "لحن_وزندار": round(macro["score"], 2),
+        "خلاصه_لحن": macro["label"],
+        "تعداد_خبر": macro["count"],
+        "مهم‌ترین_اخبار": [
+            {
+                "عنوان": item["title"],
+                "منبع": item.get("publisher", ""),
+                "دسته": item.get("category"),
+                "لحن": item.get("label"),
+                "اثر_۰_۱۰۰": item.get("impact"),
+                "افق_اثر": item.get("horizon"),
+                "زمان": item.get("published", ""),
+            }
+            for item in top
+        ],
+    }
+    symbol = str(args.get("symbol") or "").strip().upper()
+    if symbol and store.valid_symbol(symbol):
+        own = intel.analyze_news(md.load_news(symbol))
+        payload["نماد"] = symbol
+        payload["لحن_نماد"] = own["label"] if own["count"] else "خبری پیدا نشد"
+        payload["اخبار_نماد"] = [
+            {
+                "عنوان": item["title"],
+                "لحن": item.get("label"),
+                "اثر_۰_۱۰۰": item.get("impact"),
+                "افق_اثر": item.get("horizon"),
+            }
+            for item in sorted(own["items"], key=lambda row: -row.get("impact", 0))[:8]
+        ]
+    return _compact(payload, 12000)
+
+
+def _tool_paper(args: dict) -> str:
+    action = str(args.get("action") or "status").strip().lower()
+    if action in {"reset", "restart", "شروع دوباره"}:
+        state = paper_lab.reset()
+        return _compact({"نتیجه": "آزمون دائم حساب دمو از امروز دوباره شروع شد.", "تاریخ_شروع": state["start"]})
+    return _compact(paper_lab.summary(), 12000)
 
 
 def _tool_analyze(args: dict) -> str:
@@ -476,6 +620,12 @@ def execute_tool(name: str, args: dict, changed: list[str]) -> str:
             return _tool_market()
         if name == "run_plugin":
             return _tool_plugin(args)
+        if name == "deep":
+            return _tool_deep(args)
+        if name == "news_impact":
+            return _tool_news(args)
+        if name == "paper_lab":
+            return _tool_paper(args)
     except Exception as exc:  # noqa: BLE001 - the model sees the error and can react
         return f"خطای ابزار {name}: {type(exc).__name__}: {exc}"
     return f"ابزار ناشناخته: {name}"
