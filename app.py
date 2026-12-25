@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import streamlit as st
 
 from settings_tools import load_watchlist
@@ -10,6 +12,14 @@ from ui_common import HORIZONS, WINDOWS, apply_style, parse_symbols
 from ui_dashboard import overview_panel, recession_panel, snapshot_panel
 from ui_markets import markets_panel
 from ui_settings import settings_panel
+
+# Cloud deployments default to a restricted mode: the AI agent can write Python
+# files and execute custom scripts, so it must not be exposed on a public app.
+try:
+    _safe_setting = st.secrets.get("APP_CLOUD_SAFE_MODE", "true")
+except Exception:  # no local secrets file
+    _safe_setting = os.getenv("APP_CLOUD_SAFE_MODE", "true")
+CLOUD_SAFE_MODE = str(_safe_setting).strip().lower() not in {"0", "false", "no", "off"}
 
 st.set_page_config(page_title="دیده‌بان بازار", layout="wide")
 apply_style()
@@ -103,7 +113,13 @@ with tab_dash:
 
 with tab_ai:
     st.header("تحلیل با هوش مصنوعی", icon=":material/auto_awesome:", anchor=False, text_alignment="right")
-    ai_panel(chosen_tuple, horizon_days)
+    if CLOUD_SAFE_MODE:
+        st.warning(
+            "این بخش در نسخه‌ی ابری غیرفعال است؛ عامل هوش مصنوعی در نسخه‌ی فعلی امکان تغییر فایل‌های برنامه "
+            "و اجرای کد شخصی دارد. برای حفظ امنیت، فقط در اجرای محلی و مورد اعتماد فعالش کن."
+        )
+    else:
+        ai_panel(chosen_tuple, horizon_days)
 
 with tab_bt:
     st.header("بک تست و حساب دمو", icon=":material/science:", anchor=False, text_alignment="right")
