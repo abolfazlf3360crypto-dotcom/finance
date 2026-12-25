@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+import local_analyst
 from ai_advisor import (
     PRESETS,
     AIError,
@@ -85,10 +86,63 @@ def ai_panel(symbols: tuple[str, ...], horizon: int) -> None:
                 st.rerun(scope="fragment")
 
     config = load_config()
+    st.subheader("پرسش از دستیار محلی (بدون کلید API)", anchor=False)
+    st.caption(
+        "این دستیار بدون اینترنت و بدون کلید جواب می‌دهد: از قیمت، بنیادی، نسبت‌های P/E، اخبار وزندار،"
+        " رابطه‌ی دلار و طلا و نفت و بازده اوراق، و نتیجه‌ی آزمون دائم دمو."
+        " موضوع‌هایی مثل «P/E»، «اخبار»، «رابطه‌ی دلار و طلا»، «ستاپ دمو» یا «تحلیل کن» را بپرس."
+    )
+    if symbols:
+        with st.container(horizontal=True, vertical_alignment="bottom"):
+            local_symbol = safe_choice("نماد", list(symbols), "local_symbol")
+            local_question = st.text_input(
+                "سوال تو",
+                key="local_question",
+                placeholder="مثلاً: P/E این سهم چطور است؟ | کدام ستاپ دمو بهتر است؟ | رابطه‌ی دلار و طلا چیست؟",
+            )
+            local_clicked = st.button("بپرس", icon=":material/quiz:", key="local_ask")
+        if local_clicked:
+            if not local_question.strip():
+                st.info("سوال را بنویس.")
+            else:
+                with st.spinner("دارم پاسخ را از داده‌های داشبورد می‌سازم..."):
+                    try:
+                        local_text = local_analyst.answer(local_question.strip(), local_symbol, horizon)
+                    except Exception as error:  # noqa: BLE001 - shown to the user as text
+                        st.error(f"ساخت پاسخ ناموفق بود: {error}", title="دستیار محلی")
+                    else:
+                        st.session_state["local_answer"] = {
+                            "question": local_question.strip(),
+                            "symbol": local_symbol,
+                            "text": local_text,
+                            "time": stamp(),
+                        }
+        local = st.session_state.get("local_answer")
+        if local:
+            with st.card(
+                f"پاسخ محلی برای: {local['question']}",
+                icon=":material/quiz:",
+                caption=f"نماد {local['symbol']} · {local['time']}",
+            ):
+                st.markdown(local["text"])
+                st.download_button(
+                    "دانلود پاسخ",
+                    local["text"],
+                    file_name=f"local-{local['symbol']}.md",
+                    mime="text/markdown",
+                    icon=":material/download:",
+                    key="download_local",
+                )
+        st.caption("دستیار محلی قواعد ساده دارد و از داده‌های خود داشبورد پاسخ می‌سازد؛ تحلیل بازتر با مدل، در بخش بعدی و با کلید API است.")
+    else:
+        st.caption("برای پرسش محلی، اول در فیلترهای بالا یک نماد بنویس.")
+
+    st.divider()
     st.subheader("فرمان به هوش مصنوعی (عامل داشبورد)", anchor=False)
     st.caption(
         "به زبان خودت فرمان بده؛ عامل خودش در داشبورد کار می‌کند: سهام اضافه یا حذف می‌کند،"
-        " کد را می‌خواند و تغییر می‌دهد، بک‌تست می‌گیرد و نماد را تحلیل می‌کند."
+        " کد را می‌خواند و تغییر می‌دهد، بک‌تست می‌گیرد، رابطه‌های بازار و اخبار مؤثر را می‌بیند،"
+        " آزمون دائم دمو را می‌خواند و نماد را تحلیل می‌کند."
         " هر کاری که کرد در «کارهای انجام‌شده» می‌بینی و نسخه‌ی قبلی هر فایل در پوشه‌ی backups می‌ماند."
     )
     with st.container(horizontal=True, vertical_alignment="bottom"):
