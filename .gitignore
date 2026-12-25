@@ -1,0 +1,6 @@
+ai_config.json
+__pycache__/
+custom/__pycache__/
+.venv/
+backups/
+*.pyc
