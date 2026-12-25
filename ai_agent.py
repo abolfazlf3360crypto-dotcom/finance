@@ -14,6 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import adaptive
 import ai_advisor as advisor
 import backtest_engine as engine
 import intelligence as intel
@@ -24,7 +25,7 @@ AGENT_PROMPT = (
     "تو عامل اجرایی داشبورد «دیده‌بان بازار» هستی و برای سرمایه‌گذار شخصی کار می‌کنی. "
     "هر فرمان کاربر را با ابزارها واقعاً انجام بده؛ حدس نزن و نتیجه‌ای را از خودت نساز. "
     "ابزارها: فهرست و خواندن فایل‌های کد، نوشتن فایل کد (فایل‌های اصلی یا custom/NAME.py)، "
-    "دیدن، اضافه و حذف کردن نمادها، گرفتن بک‌تست از حساب دمو، تحلیل یک نماد، اجرای کد شخصی و "
+    "دیدن، اضافه و حذف کردن نمادها، گرفتن بک‌تست از حساب دمو، اجرای موتور تطبیقی، تحلیل یک نماد، اجرای کد شخصی و "
     "دیدن وضعیت لحظه‌ای بازار. "
     "قواعد: پیش از تغییر هر فایل کد، اول آن را بخوان و سپس نسخه‌ی کامل و درست فایل را بنویس. "
     "برای اضافه کردن سهام از add_symbol استفاده کن. برای «بک‌تست بگیر» از backtest استفاده کن و "
@@ -44,6 +45,8 @@ MODULE_NAMES = {
     "market_data.py": "market_data",
     "intelligence.py": "intelligence",
     "backtest_engine.py": "backtest_engine",
+    "adaptive.py": "adaptive",
+    "ui_adaptive.py": "ui_adaptive",
 }
 TOOL_TITLES = {
     "list_files": "فهرست فایل‌ها",
@@ -53,6 +56,7 @@ TOOL_TITLES = {
     "add_symbol": "افزودن نماد",
     "remove_symbol": "حذف نماد",
     "backtest": "بک‌تست",
+    "adaptive": "موتور تطبیقی",
     "analyze_symbol": "تحلیل نماد",
     "run_plugin": "اجرای کد شخصی",
     "market_now": "وضعیت بازار",
@@ -86,7 +90,7 @@ TOOLS = [
     _tool(
         "write_file",
         "ذخیره‌ی فایل کد. فقط فایل‌های اصلی پایتون (app.py، ui_*.py، market_data.py، intelligence.py، "
-        "backtest_engine.py، ai_advisor.py، ai_agent.py، settings_tools.py) یا custom/NAME.py مجاز است. "
+        "backtest_engine.py، adaptive.py، ai_advisor.py، ai_agent.py، settings_tools.py) یا custom/NAME.py مجاز است. "
         "کد باید کامل و بدون خطای نحو باشد؛ نسخه‌ی قبلی در پوشه‌ی backups ذخیره می‌شود.",
         {
             "path": {"type": "string", "description": "مسیر نسبی فایل، مثلاً custom/my_filter.py"},
@@ -121,6 +125,17 @@ TOOLS = [
             "use_fair": {"type": "boolean", "description": "ارزش‌گذاری در سیستم کامل (پیش‌فرض درست)"},
             "fee_pct": {"type": "number", "description": "کارمزد هر معامله به درصد (پیش‌فرض ۰٫۱)"},
             "methods": {"type": "string", "description": "نام روش‌ها با ویرگول؛ خالی یعنی همه"},
+        },
+    ),
+    _tool(
+        "adaptive",
+        "اجرای موتور تطبیقی چنداستراتژی روی یک نماد با آزمون گام‌به‌گام: چهار استراتژی "
+        "(روند، مومنتوم، بازگشت، شکست) هر چند وقت یک بار فقط با داده‌ی گذشته دوباره انتخاب می‌شوند. "
+        "خروجی: مقایسه‌ی موتور تطبیقی با خرید و نگهداری در آزمون و در دو سال کنارگذاشته، "
+        "انتخاب فعلی، سلامت استراتژی‌ها و تغییرات اخیر.",
+        {
+            "symbol": {"type": "string", "description": "نماد یاهو؛ خالی یعنی اولین نماد فهرست کاربر"},
+            "max_dd": {"type": "number", "description": "سقف افت سرمایه به درصد (پیش‌فرض ۲۵)"},
         },
     ),
     _tool(
@@ -309,6 +324,38 @@ def _tool_backtest(args: dict) -> str:
     )
 
 
+def _tool_adaptive(args: dict) -> str:
+    symbol = str(args.get("symbol") or "").strip().upper()
+    if not symbol:
+        watch = store.load_watchlist()
+        symbol = watch[0] if watch else "SPY"
+    if not store.valid_symbol(symbol):
+        return "نماد معتبر نیست."
+    close = md.load_close(symbol, "max").dropna()
+    if len(close) < adaptive.MIN_ROWS:
+        return f"داده‌ی کافی برای {symbol} نیست (حدود ۷ سال لازم است)."
+    try:
+        max_dd = float(args.get("max_dd") if args.get("max_dd") is not None else 25)
+    except (TypeError, ValueError):
+        max_dd = 25.0
+    max_dd = max(5.0, min(80.0, max_dd)) / 100
+    result = adaptive.run(close, max_dd=max_dd)
+    table, _ = adaptive.report(result, end=-adaptive.HOLDOUT)
+    holdout, _ = adaptive.report(result, begin=-adaptive.HOLDOUT)
+    return _compact(
+        {
+            "نماد": symbol,
+            "بازه": f"{close.index[0]:%Y-%m-%d} تا {close.index[-1]:%Y-%m-%d}",
+            "سقف افت ٪": round(max_dd * 100, 1),
+            "آزمون بدون دو سال آخر": table.round(2).to_dict(),
+            "دو سال کنارگذاشته": holdout.round(2).to_dict(),
+            "انتخاب فعلی": result["chosen"],
+            "سلامت استراتژی‌ها": result["health"].to_dict("records"),
+            "تغییرات اخیر": result["events"].tail(8).to_dict("records"),
+        }
+    )
+
+
 def _tool_analyze(args: dict) -> str:
     symbol = str(args.get("symbol") or "").strip().upper()
     if not store.valid_symbol(symbol):
@@ -421,6 +468,8 @@ def execute_tool(name: str, args: dict, changed: list[str]) -> str:
             return _compact({"نتیجه": "فهرست نمادها به‌روز شد.", "نمادها": items})
         if name == "backtest":
             return _tool_backtest(args)
+        if name == "adaptive":
+            return _tool_adaptive(args)
         if name == "analyze_symbol":
             return _tool_analyze(args)
         if name == "market_now":
