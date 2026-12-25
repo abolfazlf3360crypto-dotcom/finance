@@ -1,0 +1,482 @@
+"""AI agent: a chat that acts inside the dashboard.
+
+The model reads the user's command, calls the tools below and gets each result
+back before it answers. Tools cover the whole dashboard: source files (read and
+write with a syntax check and a backup), the symbol list, the demo-account
+backtest, symbol analysis, custom code plugins and the live market snapshot.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import ai_advisor as advisor
+import backtest_engine as engine
+import intelligence as intel
+import market_data as md
+import settings_tools as store
+
+AGENT_PROMPT = (
+    "تو عامل اجرایی داشبورد «دیده‌بان بازار» هستی و برای سرمایه‌گذار شخصی کار می‌کنی. "
+    "هر فرمان کاربر را با ابزارها واقعاً انجام بده؛ حدس نزن و نتیجه‌ای را از خودت نساز. "
+    "ابزارها: فهرست و خواندن فایل‌های کد، نوشتن فایل کد (فایل‌های اصلی یا custom/NAME.py)، "
+    "دیدن، اضافه و حذف کردن نمادها، گرفتن بک‌تست از حساب دمو، تحلیل یک نماد، اجرای کد شخصی و "
+    "دیدن وضعیت لحظه‌ای بازار. "
+    "قواعد: پیش از تغییر هر فایل کد، اول آن را بخوان و سپس نسخه‌ی کامل و درست فایل را بنویس. "
+    "برای اضافه کردن سهام از add_symbol استفاده کن. برای «بک‌تست بگیر» از backtest استفاده کن و "
+    "نتیجه‌ی واقعی ابزار را با عدد بگو. اگر ابزار خطا داد، خطا را بگو و در صورت امکان اصلاح کن. "
+    "اگر داده‌ای در دسترس نیست صریح بگو. پاسخ نهایی را فارسی، کوتاه و با ذکر کارهای انجام‌شده "
+    "و اعداد کلیدی بنویس. هدف کاربر خرید در کف و فروش در سقف است."
+)
+MODULE_NAMES = {
+    "ai_advisor.py": "ai_advisor",
+    "settings_tools.py": "settings_tools",
+    "market_data.py": "market_data",
+    "intelligence.py": "intelligence",
+    "backtest_engine.py": "backtest_engine",
+}
+TOOL_TITLES = {
+    "list_files": "فهرست فایل‌ها",
+    "read_file": "خواندن فایل",
+    "write_file": "نوشتن فایل",
+    "list_symbols": "فهرست نمادها",
+    "add_symbol": "افزودن نماد",
+    "remove_symbol": "حذف نماد",
+    "backtest": "بک‌تست",
+    "analyze_symbol": "تحلیل نماد",
+    "run_plugin": "اجرای کد شخصی",
+    "market_now": "وضعیت بازار",
+}
+MAX_OUTPUT = 9000
+
+
+def _tool(name: str, description: str, properties: dict | None = None, required: list[str] | None = None) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": properties or {},
+                "required": required or [],
+            },
+        },
+    }
+
+
+TOOLS = [
+    _tool("list_files", "فهرست فایل‌های کد داشبورد (فایل‌های اصلی و کدهای شخصی)."),
+    _tool(
+        "read_file",
+        "خواندن متن کامل یک فایل کد. مسیر مثل app.py یا custom/my_filter.py است.",
+        {"path": {"type": "string", "description": "مسیر نسبی فایل"}},
+        ["path"],
+    ),
+    _tool(
+        "write_file",
+        "ذخیره‌ی فایل کد. فقط فایل‌های اصلی پایتون (app.py، market_data.py، intelligence.py، "
+        "backtest_engine.py، ai_advisor.py، ai_agent.py، settings_tools.py) یا custom/NAME.py مجاز است. "
+        "کد باید کامل و بدون خطای نحو باشد؛ نسخه‌ی قبلی در پوشه‌ی backups ذخیره می‌شود.",
+        {
+            "path": {"type": "string", "description": "مسیر نسبی فایل، مثلاً custom/my_filter.py"},
+            "code": {"type": "string", "description": "محتوای کامل فایل پایتون"},
+            "reason": {"type": "string", "description": "دلیل کوتاه تغییر"},
+        },
+        ["path", "code"],
+    ),
+    _tool("list_symbols", "دیدن فهرست نمادهای ذخیره‌شده‌ی کاربر."),
+    _tool(
+        "add_symbol",
+        "اضافه کردن یک نماد یاهو (سهام، شاخص، صندوق، ارز دیجیتال) به فهرست کاربر. مثال: TSLA، 0700.HK، BTC-USD، ^GSPC",
+        {"symbol": {"type": "string", "description": "نماد یاهو"}},
+        ["symbol"],
+    ),
+    _tool(
+        "remove_symbol",
+        "حذف یک نماد از فهرست کاربر.",
+        {"symbol": {"type": "string", "description": "نماد یاهو"}},
+        ["symbol"],
+    ),
+    _tool(
+        "backtest",
+        "گرفتن بک‌تست از حساب دمو مجازی: هر روش تحلیل و سیستم کامل روی نمادها. "
+        "خروجی: بازده کل، بازده سالانه، بیشترین افت، شارپ، تعداد معاملات و نرخ برد هر روش.",
+        {
+            "symbols": {"type": "string", "description": "نمادها با ویرگول؛ خالی یعنی فهرست نمادهای کاربر"},
+            "years": {
+                "type": "string",
+                "description": "بازه: ۳، ۵، ۱۰ یا all برای کل تاریخ داده (بیش از ۲۶ سال)",
+            },
+            "use_fair": {"type": "boolean", "description": "ارزش‌گذاری در سیستم کامل (پیش‌فرض درست)"},
+            "fee_pct": {"type": "number", "description": "کارمزد هر معامله به درصد (پیش‌فرض ۰٫۱)"},
+            "methods": {"type": "string", "description": "نام روش‌ها با ویرگول؛ خالی یعنی همه"},
+        },
+    ),
+    _tool(
+        "analyze_symbol",
+        "تحلیل کامل یک نماد با داده‌های داشبورد: قیمت، تکنیکال، بنیادی، ارزش منصفانه، "
+        "نقشه‌ی خرید و فروش، پیش‌بینی آنالوگ، اخبار و ریسک رکود.",
+        {"symbol": {"type": "string", "description": "نماد یاهو"}},
+        ["symbol"],
+    ),
+    _tool(
+        "market_now",
+        "وضعیت لحظه‌ای بازار: اسپرد ۱۰ منهای ۲ ساله از ۱۹۷۶ تا امروز، ریسک رکود، روند S&P 500 و "
+        "قیمت‌های زنده‌ی نمادهای کاربر.",
+    ),
+    _tool(
+        "run_plugin",
+        "اجرای تابع analyze یک کد شخصی در پوشه‌ی custom روی یک نماد.",
+        {
+            "name": {"type": "string", "description": "نام فایل کد شخصی مثل my_filter.py"},
+            "symbol": {"type": "string", "description": "نماد یاهو"},
+        },
+        ["name", "symbol"],
+    ),
+]
+
+
+def _compact(payload, limit: int = MAX_OUTPUT) -> str:
+    text = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(text) <= limit:
+        return text
+    return text[:limit] + " … (خروجی بریده شد)"
+
+
+def _resolve(relative: str) -> Path | None:
+    relative = (relative or "").strip().replace("\\", "/")
+    path = (store.APP_DIR / relative).resolve()
+    if store.APP_DIR not in path.parents:
+        return None
+    return path
+
+
+def _read_file(args: dict) -> str:
+    relative = str(args.get("path") or "").strip().replace("\\", "/")
+    path = _resolve(relative)
+    if path is None or not path.is_file() or path.name == "ai_config.json":
+        return f"فایل پیدا نشد: {relative}"
+    if path.suffix not in {".py", ".txt", ".toml", ".md", ".sh", ".bat"}:
+        return "فقط فایل‌های متنی خوانده می‌شوند."
+    text = store.read_source(str(path.relative_to(store.APP_DIR)))
+    if len(text) > 16000:
+        return text[:16000] + "\n… (ادامه بریده شد)"
+    return text
+
+
+def _write_file(args: dict, changed: list[str]) -> str:
+    relative = str(args.get("path") or "").strip().replace("\\", "/")
+    code = args.get("code")
+    if not isinstance(code, str) or not code.strip():
+        return "کد خالی است؛ چیزی ذخیره نشد."
+    if relative.startswith("custom/"):
+        name = store.clean_name(relative.split("/", 1)[1])
+        if not name:
+            return "نام فایل نامعتبر است. فقط حرف انگلیسی، عدد و زیرخط."
+        relative = f"custom/{name}"
+        target = store.APP_DIR / "custom" / name
+    else:
+        allowed = {item[0] for item in store.CORE_FILES if item[0].endswith(".py")}
+        if relative not in allowed:
+            return (
+                "نوشتن فقط برای فایل‌های اصلی پایتون یا custom/NAME.py مجاز است. "
+                f"مسیرهای مجاز: {', '.join(sorted(allowed))} یا custom/NAME.py"
+            )
+        target = store.APP_DIR / relative
+    try:
+        compile(code, str(target), "exec")
+    except SyntaxError as exc:
+        return f"خطای نحو در کد؛ ذخیره نشد: {exc.msg} (خط {exc.lineno})"
+    try:
+        if target.exists():
+            backup_dir = store.APP_DIR / "backups"
+            backup_dir.mkdir(exist_ok=True)
+            stamp_text = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup_name = f"{stamp_text}-{relative.replace('/', '_')}.bak"
+            (backup_dir / backup_name).write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(code, encoding="utf-8")
+    except OSError as exc:
+        return f"ذخیره نشد: {exc}"
+    changed.append(relative)
+    module_name = MODULE_NAMES.get(relative)
+    if module_name and module_name in sys.modules:
+        try:
+            importlib.invalidate_caches()
+            importlib.reload(sys.modules[module_name])
+        except Exception as exc:  # noqa: BLE001 - keep the saved file, report the reload error
+            return f"فایل {relative} ذخیره شد ولی بارگذاری دوباره خطا داد: {type(exc).__name__}: {exc}"
+    if relative == "ai_agent.py":
+        return f"فایل {relative} ذخیره شد. برای اعمال تغییر این فایل، برنامه را یک بار از نو اجرا کن."
+    return f"فایل {relative} ذخیره شد ({len(code.splitlines())} خط)."
+
+
+def _symbol_context(symbol: str, horizon: int = 60) -> dict | None:
+    """Same data bundle the dashboard builds for one symbol."""
+    symbol = (symbol or "").strip().upper()
+    close = md.load_close(symbol, "10y")
+    if close is None or len(close) < 260:
+        return None
+    bars = md.load_bars(symbol, "10y")
+    frame = md.indicators(close, bars)
+    info = md.load_info(symbol)
+    fund = intel.fundamental_view(info)
+    news = intel.analyze_news(md.load_news(symbol))
+    macro = md.load_macro()
+    series = macro["series"]
+    model = intel.recession_model(
+        series.get("T10Y2Y"),
+        series.get("T10Y3M"),
+        series.get("UNRATE"),
+        series.get("ICSA"),
+        series.get("BAMLH0A0HYM2"),
+    )
+    risk = float(model["total"]) if model is not None else None
+    signals = md.signal_rows(frame)
+    tech_label, tech_score = md.verdict_label([ok for _, ok in signals])
+    comp = intel.composite_score(
+        tech_score / 4 * 100, fund["score_pct"], news["score"] if news["count"] else None, risk
+    )
+    forecast = intel.analog_forecast(close, horizon)
+    plan = intel.trade_plan(frame, fund, risk, comp["label"])
+    return {
+        "symbol": symbol,
+        "horizon": horizon,
+        "close": close,
+        "bars": bars,
+        "frame": frame,
+        "info": info,
+        "fund": fund,
+        "news": news,
+        "macro": model,
+        "signals": signals,
+        "tech_label": tech_label,
+        "tech_score": tech_score,
+        "composite": comp,
+        "forecast": forecast,
+        "plan": plan,
+        "risk": risk,
+    }
+
+
+def _tool_backtest(args: dict) -> str:
+    raw_symbols = str(args.get("symbols") or "").replace("،", ",")
+    symbols = [part.strip().upper() for part in raw_symbols.split(",") if part.strip()]
+    if not symbols:
+        symbols = store.load_watchlist()
+    raw_years = str(args.get("years") if args.get("years") is not None else "5").strip().lower()
+    if raw_years in {"all", "max", "کل", "همه", "کل تاریخ"}:
+        years = None
+    else:
+        try:
+            years = max(1, min(30, int(float(raw_years))))
+        except ValueError:
+            years = 5
+    try:
+        fee_pct = max(0.0, min(5.0, float(args.get("fee_pct") if args.get("fee_pct") is not None else 0.1))) / 100
+    except (TypeError, ValueError):
+        fee_pct = 0.001
+    use_fair = bool(args.get("use_fair", True))
+    raw_methods = str(args.get("methods") or "").replace("،", ",")
+    methods = [part.strip() for part in raw_methods.split(",") if part.strip()] or None
+    data = engine.backtest_methods(
+        symbols, years=years, fee_pct=fee_pct, use_fair=use_fair, methods=methods, initial=100_000.0
+    )
+    rows = []
+    for method in data["methods"]:
+        stats = data["results"].get(method, {}).get("stats", {})
+        if stats:
+            rows.append({"روش": data["labels"].get(method, method), **stats})
+    return _compact(
+        {
+            "بازه": "کل تاریخ داده" if years is None else f"{years} سال",
+            "سرمایه اولیه": 100_000,
+            "کارمزد هر معامله ٪": round(fee_pct * 100, 3),
+            "نتیجه": rows,
+            "مشکلات": data["problems"],
+        }
+    )
+
+
+def _tool_analyze(args: dict) -> str:
+    symbol = str(args.get("symbol") or "").strip().upper()
+    if not store.valid_symbol(symbol):
+        return "نماد معتبر نیست."
+    ctx = _symbol_context(symbol, 60)
+    if ctx is None:
+        return f"داده‌ی کافی برای {symbol} پیدا نشد."
+    return _compact(advisor.context_payload(ctx), 12000)
+
+
+def _tool_plugin(args: dict) -> str:
+    name = store.clean_name(str(args.get("name") or ""))
+    symbol = str(args.get("symbol") or "").strip().upper()
+    if not name:
+        return "نام فایل کد شخصی معتبر نیست."
+    plugin = next((item for item in store.load_plugins() if item["name"] == name), None)
+    if plugin is None:
+        return f"کد شخصی {name} پیدا نشد. اول با list_files فهرست را ببین."
+    if plugin["analyze"] is None:
+        return f"کد {name} تابع analyze ندارد. {plugin.get('error') or ''}".strip()
+    ctx = _symbol_context(symbol, 60)
+    if ctx is None:
+        return f"داده‌ی کافی برای {symbol} پیدا نشد."
+    return str(store.run_analyze(plugin["analyze"], ctx))[:MAX_OUTPUT]
+
+
+def _tool_market() -> str:
+    macro = md.load_macro()
+    series = macro["series"]
+    model = intel.recession_model(
+        series.get("T10Y2Y"),
+        series.get("T10Y3M"),
+        series.get("UNRATE"),
+        series.get("ICSA"),
+        series.get("BAMLH0A0HYM2"),
+    )
+    payload: dict = {}
+    spread = series.get("T10Y2Y")
+    if spread is not None and len(spread):
+        payload["اسپرد_۱۰_منهای_۲"] = {
+            "آخرین": round(float(spread.iloc[-1]), 2),
+            "تاریخ_آخرین": spread.index[-1].strftime("%Y-%m-%d"),
+            "شروع_داده": spread.index[0].strftime("%Y-%m-%d"),
+            "تعداد_روز": int(len(spread)),
+        }
+    if model is not None:
+        payload["ریسک_رکود"] = {
+            "عدد": round(float(model["total"]), 1),
+            "سطح": model["label"],
+            "تاریخ": model["as_of"].strftime("%Y-%m-%d"),
+        }
+    try:
+        spy = md.load_close("SPY", "10y")
+        if spy is not None and len(spy) >= 260:
+            frame = md.indicators(spy)
+            label, score = md.verdict_label([ok for _, ok in md.signal_rows(frame)])
+            payload["روند_SPY"] = {
+                "نظر": label,
+                "امتیاز_از_۴": score,
+                "قیمت": round(float(spy.iloc[-1]), 2),
+                "تاریخ": spy.index[-1].strftime("%Y-%m-%d"),
+            }
+    except Exception:  # noqa: BLE001 - the trend line is optional
+        pass
+    watch = store.load_watchlist()
+    try:
+        quotes = md.load_quote_many(tuple(watch))
+    except Exception:  # noqa: BLE001 - live prices are optional
+        quotes = {}
+    live = {}
+    for symbol, quote in quotes.items():
+        price = quote.get("price")
+        if not price:
+            continue
+        previous = quote.get("previous") or price
+        live[symbol] = {
+            "قیمت": round(price, 2),
+            "تغییر_روز_٪": round((price / previous - 1) * 100, 2),
+            "ساعت_دریافت": quote.get("fetched"),
+        }
+    if live:
+        payload["قیمت‌های_زنده"] = live
+    if macro["problems"]:
+        payload["مشکلات_داده"] = macro["problems"]
+    return _compact(payload)
+
+
+def execute_tool(name: str, args: dict, changed: list[str]) -> str:
+    """Run one tool call and return its result as text for the model."""
+    try:
+        if name == "list_files":
+            return _compact({"فایل‌ها": [path for path, _ in store.source_options()]})
+        if name == "read_file":
+            return _read_file(args)
+        if name == "write_file":
+            return _write_file(args, changed)
+        if name == "list_symbols":
+            return _compact({"نمادهای_فهرست": store.load_watchlist()})
+        if name == "add_symbol":
+            before = store.load_watchlist()
+            ok, message, items = store.add_symbol(str(args.get("symbol") or ""))
+            if ok and items != before:
+                changed.append("watchlist")
+            return _compact({"نتیجه": message, "نمادها": items})
+        if name == "remove_symbol":
+            before = store.load_watchlist()
+            items = store.remove_symbol(str(args.get("symbol") or ""))
+            if items != before:
+                changed.append("watchlist")
+            return _compact({"نتیجه": "فهرست نمادها به‌روز شد.", "نمادها": items})
+        if name == "backtest":
+            return _tool_backtest(args)
+        if name == "analyze_symbol":
+            return _tool_analyze(args)
+        if name == "market_now":
+            return _tool_market()
+        if name == "run_plugin":
+            return _tool_plugin(args)
+    except Exception as exc:  # noqa: BLE001 - the model sees the error and can react
+        return f"خطای ابزار {name}: {type(exc).__name__}: {exc}"
+    return f"ابزار ناشناخته: {name}"
+
+
+def _short(args: dict) -> str:
+    shown = {key: value for key, value in (args or {}).items() if key != "code"}
+    text = json.dumps(shown, ensure_ascii=False, default=str)
+    return text if len(text) <= 160 else text[:160] + "…"
+
+
+def _trim(history: list[dict], limit: int = 36) -> None:
+    while len(history) > limit:
+        cut = next((index for index, item in enumerate(history) if index > 0 and item.get("role") == "user"), None)
+        if cut is None:
+            break
+        del history[:cut]
+
+
+def run_agent(config: dict, history: list[dict], command: str, *, max_steps: int = 8) -> dict:
+    """Run one user command with tool calls. `history` is updated in place."""
+    history.append({"role": "user", "content": command})
+    actions: list[str] = []
+    changed: list[str] = []
+    for _ in range(max_steps):
+        messages = [{"role": "system", "content": AGENT_PROMPT}, *history]
+        message = advisor.chat(config, messages, tools=TOOLS, timeout=180)
+        calls = message.get("tool_calls") or []
+        if not calls:
+            text = message.get("content") or ""
+            history.append({"role": "assistant", "content": text})
+            _trim(history)
+            return {"text": text or "پاسخ خالی بود.", "actions": actions, "changed": list(dict.fromkeys(changed))}
+        history.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
+        for call in calls:
+            function = call.get("function") or {}
+            name = str(function.get("name") or "")
+            raw = function.get("arguments") or "{}"
+            try:
+                args = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            except ValueError:
+                args = {}
+            if not isinstance(args, dict):
+                args = {}
+            result = execute_tool(name, args, changed)
+            history.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": str(call.get("id") or ""),
+                    "content": result,
+                }
+            )
+            actions.append(f"{TOOL_TITLES.get(name, name)}: {_short(args)}")
+    _trim(history)
+    return {
+        "text": "عامل در تعداد مرحله‌ی مجاز به پاسخ نهایی نرسید. فرمان را ساده‌تر بده یا دوباره امتحان کن.",
+        "actions": actions,
+        "changed": list(dict.fromkeys(changed)),
+    }
