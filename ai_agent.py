@@ -34,6 +34,12 @@ AGENT_PROMPT = (
 )
 MODULE_NAMES = {
     "ai_advisor.py": "ai_advisor",
+    "ui_common.py": "ui_common",
+    "ui_dashboard.py": "ui_dashboard",
+    "ui_markets.py": "ui_markets",
+    "ui_ai.py": "ui_ai",
+    "ui_backtest.py": "ui_backtest",
+    "ui_settings.py": "ui_settings",
     "settings_tools.py": "settings_tools",
     "market_data.py": "market_data",
     "intelligence.py": "intelligence",
@@ -79,7 +85,7 @@ TOOLS = [
     ),
     _tool(
         "write_file",
-        "ذخیره‌ی فایل کد. فقط فایل‌های اصلی پایتون (app.py، market_data.py، intelligence.py، "
+        "ذخیره‌ی فایل کد. فقط فایل‌های اصلی پایتون (app.py، ui_*.py، market_data.py، intelligence.py، "
         "backtest_engine.py، ai_advisor.py، ai_agent.py، settings_tools.py) یا custom/NAME.py مجاز است. "
         "کد باید کامل و بدون خطای نحو باشد؛ نسخه‌ی قبلی در پوشه‌ی backups ذخیره می‌شود.",
         {
