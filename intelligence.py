@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,13 @@ RISK_LABELS = {
     "claims": "روند ادعاهای بیکاری",
     "credit": "اسپرد اوراق پرمخاطره",
 }
-COMPOSITE_WEIGHTS = {"فنی": 0.40, "بنیادی": 0.30, "اخبار": 0.15, "محیط کلان": 0.15}
+COMPOSITE_WEIGHTS = {
+    "فنی": 0.35,
+    "بنیادی": 0.30,
+    "اخبار": 0.15,
+    "محیط کلان": 0.10,
+    "رابطه بازار": 0.10,
+}
 QUOTE_TYPE_LABELS = {
     "EQUITY": "سهام",
     "ETF": "صندوق قابل معامله",
@@ -480,6 +487,12 @@ def fundamental_view(info: dict) -> dict:
     debt = _number(info.get("debtToEquity"))
     forward_pe = _number(info.get("forwardPE"))
     trailing_pe = _number(info.get("trailingPE"))
+    peg = _number(info.get("pegRatio"))
+    price_to_sales = _number(info.get("priceToSalesTrailing12Months"))
+    ev_ebitda = _number(info.get("enterpriseToEbitda"))
+    current_ratio = _number(info.get("currentRatio"))
+    quick_ratio = _number(info.get("quickRatio"))
+    roa = _number(info.get("returnOnAssets"))
     price = _number(info.get("currentPrice")) or _number(info.get("regularMarketPrice"))
     valuation = own_valuation(info)
     fair = valuation["fair"]
@@ -494,6 +507,12 @@ def fundamental_view(info: dict) -> dict:
         conditions.append(("رشد درآمد و سود", bool(ok)))
     if debt is not None:
         conditions.append(("بدهی سالم (زیر ۱۵۰٪)", bool(0 <= debt < 150)))
+    if trailing_pe is not None or forward_pe is not None or peg is not None:
+        pe_use = forward_pe if forward_pe is not None else trailing_pe
+        ok = (pe_use is not None and 0 < pe_use < 30) or (peg is not None and 0 < peg <= 1.5)
+        conditions.append(("قیمت منطقی (P/E زیر ۳۰ یا PEG حداکثر ۱٫۵)", bool(ok)))
+    if current_ratio is not None:
+        conditions.append(("نقدینگی سالم (نسبت جاری بالای ۱)", bool(current_ratio >= 1)))
     if fair is not None and price and price > 0:
         conditions.append(("قیمت زیر ارزش منصفانه", bool(price < fair)))
         conditions.append(("حاشیه امنیت بالای ۱۵٪", bool(safety is not None and safety >= 0.15)))
@@ -519,11 +538,19 @@ def fundamental_view(info: dict) -> dict:
         metrics.append(("P/E", f"{trailing_pe:.1f}"))
     if forward_pe is not None:
         metrics.append(("P/E آینده", f"{forward_pe:.1f}"))
+    if peg is not None:
+        metrics.append(("PEG (P/E تقسیم بر رشد سود)", f"{peg:.2f}"))
+    if price_to_sales is not None:
+        metrics.append(("P/S (قیمت به فروش)", f"{price_to_sales:.2f}"))
+    if ev_ebitda is not None:
+        metrics.append(("EV/EBITDA", f"{ev_ebitda:.1f}"))
     price_to_book = _number(info.get("priceToBook"))
     if price_to_book is not None:
         metrics.append(("P/B", f"{price_to_book:.2f}"))
     if roe is not None:
         metrics.append(("بازده حقوق صاحبان (ROE)", f"{roe * 100:.1f}%"))
+    if roa is not None:
+        metrics.append(("بازده دارایی‌ها (ROA)", f"{roa * 100:.1f}%"))
     if margin is not None:
         metrics.append(("حاشیه سود خالص", f"{margin * 100:.1f}%"))
     if growth is not None:
@@ -532,6 +559,16 @@ def fundamental_view(info: dict) -> dict:
         metrics.append(("رشد سود", f"{earnings_growth * 100:+.1f}%"))
     if debt is not None:
         metrics.append(("بدهی به حقوق صاحبان", f"{debt:.0f}%"))
+    if current_ratio is not None:
+        metrics.append(("نسبت جاری (دارایی به بدهی کوتاه‌مدت)", f"{current_ratio:.2f}"))
+    if quick_ratio is not None:
+        metrics.append(("نسبت سریع", f"{quick_ratio:.2f}"))
+    free_cash = _number(info.get("freeCashflow"))
+    market_cap = _number(info.get("marketCap"))
+    if free_cash is not None and market_cap and market_cap > 0:
+        metrics.append(("بازده جریان نقد آزاد", f"{free_cash / market_cap * 100:.1f}%"))
+        if free_cash > 0:
+            metrics.append(("P/FCF (قیمت به جریان نقد آزاد)", f"{market_cap / free_cash:.1f}"))
     dividend = _number(info.get("dividendYield"))
     if dividend is not None:
         metrics.append(("بازده سود نقدی", f"{dividend:.2f}%"))
@@ -706,21 +743,79 @@ NEGATIVE_WORDS = {
     "delay", "delays", "delayed", "halt", "halts", "shortage", "risk", "risks", "concern",
     "concerns", "pressure", "lower", "worst", "crisis", "trouble", "slashes", "slashed", "defect",
 }
+STRONG_WORDS = {
+    "plunge", "plunges", "plunged", "crash", "crashes", "crashed", "surge", "surges", "surged",
+    "soar", "soars", "soared", "bankruptcy", "fraud", "halt", "halts", "downgrade", "downgraded",
+    "upgrade", "upgraded", "record", "beat", "beats", "miss", "misses", "missed", "tumble",
+    "tumbles", "tumbled", "slump", "slumps", "slumped", "crisis", "default", "emergency", "ban",
+    "bans", "sanctions", "tariff", "tariffs", "war", "attack", "recession", "layoffs", "lawsuit",
+}
+# category label, keywords, importance weight, expected market horizon
+NEWS_CATEGORIES = (
+    ("نرخ بهره و فدرال رزرو", {"fed", "federal", "fomc", "powell", "rate", "rates", "hike", "cut", "yield", "yields", "treasury", "treasuries", "central", "ecb", "boj", "bond", "bonds", "liquidity"}, 1.5, "۲ تا ۸ هفته"),
+    ("تورم", {"inflation", "cpi", "ppi", "pce", "prices", "price", "deflation", "stagflation", "breakeven"}, 1.4, "۳ تا ۶ هفته"),
+    ("اشتغال", {"jobs", "payrolls", "payroll", "unemployment", "claims", "hiring", "hires", "layoffs", "wages", "labor", "labour", "employment"}, 1.3, "۲ تا ۴ هفته"),
+    ("تعرفه و تجارت", {"tariff", "tariffs", "trade", "china", "chinese", "export", "exports", "import", "imports", "sanctions", "embargo", "shipping", "supply"}, 1.4, "۳ تا ۸ هفته"),
+    ("انرژی و ژئوپلیتیک", {"oil", "opec", "crude", "gas", "energy", "war", "attack", "missile", "strait", "pipeline", "geopolitical", "iran", "russia", "ukraine", "israel", "gaza"}, 1.3, "۱ تا ۴ هفته"),
+    ("سود و درآمد شرکت", {"earnings", "revenue", "guidance", "profit", "profits", "eps", "quarter", "quarterly", "results", "forecast", "outlook", "sales", "margin", "margins"}, 1.2, "۱ تا ۳ هفته"),
+    ("رگولاتوری و حقوقی", {"lawsuit", "probe", "investigation", "antitrust", "fine", "fined", "recall", "ban", "regulator", "regulators", "sec", "court", "settlement", "class"}, 1.1, "۱ تا ۴ هفته"),
+    ("محصول و قرارداد", {"launch", "launches", "product", "chip", "chips", "approval", "approved", "partnership", "contract", "deal", "acquisition", "buyout", "merger", "ai", "software", "factory"}, 1.0, "۳ تا ۱۵ روز"),
+)
+DEFAULT_CATEGORY = ("عمومی", 0.7, "۱ تا ۵ روز")
 _WORD_RE = re.compile(r"[a-z]+")
 
 
 def _hits(text: str) -> tuple[int, int]:
-    words = _WORD_RE.findall(text.lower())
-    positive = sum(1 for word in words if word in POSITIVE_WORDS)
-    negative = sum(1 for word in words if word in NEGATIVE_WORDS)
+    """Tone hits; strong words count twice."""
+    words = _WORD_RE.findall((text or "").lower())
+    positive = sum(1 + (word in STRONG_WORDS) for word in words if word in POSITIVE_WORDS)
+    negative = sum(1 + (word in STRONG_WORDS) for word in words if word in NEGATIVE_WORDS)
     return positive, negative
 
 
-def analyze_news(items: list[dict]) -> dict:
-    """Tag every headline as positive, negative, or neutral with a keyword lexicon."""
+def _category(text: str) -> tuple[str, float, str]:
+    words = set(_WORD_RE.findall((text or "").lower()))
+    best, best_hits = DEFAULT_CATEGORY, 0
+    for label, keywords, weight, horizon in NEWS_CATEGORIES:
+        hits = len(words & keywords)
+        if hits > best_hits:
+            best, best_hits = (label, weight, horizon), hits
+    return best
+
+
+def _age_hours(iso: str, now: datetime) -> float | None:
+    raw = str(iso or "").strip()
+    if not raw:
+        return None
+    for parse in (
+        lambda: datetime.fromisoformat(raw.replace("Z", "+00:00")),
+        lambda: parsedate_to_datetime(raw),
+    ):
+        try:
+            moment = parse()
+        except (TypeError, ValueError):
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return (now - moment).total_seconds() / 3600
+    return None
+
+
+def analyze_news(items: list[dict], now: datetime | None = None) -> dict:
+    """Weight every headline by tone, topic and age, then score the news flow.
+
+    tone comes from a keyword lexicon (strong words count twice); the topic sets
+    how much a piece of news usually moves markets and how long its effect
+    lasts; older news fades out. The result keeps the old fields so the other
+    panels keep working.
+    """
+    moment = now or datetime.now(timezone.utc)
     analyzed = []
     pos_total = 0
     neg_total = 0
+    weighted_tone = 0.0
+    weight_sum = 0.0
+    impacts: list[float] = []
     for item in items:
         title_pos, title_neg = _hits(item.get("title", ""))
         summary_pos, summary_neg = _hits(item.get("summary", "")[:600])
@@ -733,17 +828,40 @@ def analyze_news(items: list[dict]) -> dict:
             tone, label = -1, "منفی"
         else:
             tone, label = 0, "خنثی"
+        category, category_weight, horizon = _category(f"{item.get('title', '')} {item.get('summary', '')}")
+        age = _age_hours(item.get("published", ""), moment)
+        decay = 0.6 if age is None else math.exp(-max(age, 0.0) / 36.0)
+        intensity = positive + negative
+        base = 100 * (1 - math.exp(-intensity / 3.2))
+        source_weight = float(item.get("source_weight") or 1.0)
+        impact = min(100.0, base * (0.35 + 0.35 * category_weight) * (0.35 + 0.65 * decay) * source_weight)
+        weight = (impact + 3.0) * (0.4 + 0.6 * decay)
+        weighted_tone += tone * weight
+        weight_sum += weight
+        impacts.append(impact)
         pos_total += positive
         neg_total += negative
-        analyzed.append({**item, "tone": tone, "label": label, "positive": positive, "negative": negative})
-    total = pos_total + neg_total
-    score = (pos_total - neg_total) / total if total else 0.0
-    if score > 0.15:
+        analyzed.append(
+            {
+                **item,
+                "tone": tone,
+                "label": label,
+                "positive": positive,
+                "negative": negative,
+                "impact": round(impact),
+                "signed_impact": round(impact * tone),
+                "category": category,
+                "horizon": horizon,
+            }
+        )
+    score = max(-1.0, min(1.0, weighted_tone / weight_sum)) if weight_sum else 0.0
+    if score > 0.12:
         label = "مثبت"
-    elif score < -0.15:
+    elif score < -0.12:
         label = "منفی"
     else:
         label = "خنثی"
+    top = sorted(impacts, reverse=True)[:5]
     return {
         "items": analyzed,
         "score": score,
@@ -751,7 +869,25 @@ def analyze_news(items: list[dict]) -> dict:
         "count": len(analyzed),
         "positive": pos_total,
         "negative": neg_total,
+        "impact_index": round(min(100.0, sum(top) / 3.0)),
+        "top_impact": round(top[0]) if top else 0,
     }
+
+
+def top_news(analysis: dict, limit: int = 10, per_source: int = 2) -> list[dict]:
+    """Highest-impact headlines with a cap per source, so one feed cannot fill the list."""
+    ranked = sorted(analysis.get("items") or [], key=lambda item: -item.get("impact", 0))
+    chosen: list[dict] = []
+    counts: dict[str, int] = {}
+    for item in ranked:
+        source = str(item.get("publisher") or "")
+        if counts.get(source, 0) >= per_source:
+            continue
+        counts[source] = counts.get(source, 0) + 1
+        chosen.append(item)
+        if len(chosen) >= limit:
+            break
+    return chosen
 
 
 def relative_time(iso: str) -> str:
@@ -787,6 +923,7 @@ def composite_score(
     fundamental_pct: float | None,
     news_score: float | None,
     macro_risk: float | None,
+    intermarket_pct: float | None = None,
 ) -> dict:
     """Weighted 0-100 verdict; missing parts drop out and the rest is reweighted."""
     raw = [
@@ -794,6 +931,7 @@ def composite_score(
         ("بنیادی", fundamental_pct),
         ("اخبار", None if news_score is None else (float(news_score) + 1) / 2 * 100),
         ("محیط کلان", None if macro_risk is None else 100 - float(macro_risk)),
+        ("رابطه بازار", intermarket_pct),
     ]
     parts = [(name, float(value), COMPOSITE_WEIGHTS[name]) for name, value in raw if value is not None]
     if not parts:
