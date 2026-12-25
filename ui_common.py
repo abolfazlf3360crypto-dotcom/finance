@@ -7,6 +7,7 @@ import html as html_lib
 import pandas as pd
 import streamlit as st
 
+import deep_analysis
 from intelligence import (
     analog_forecast,
     analyze_news,
@@ -160,8 +161,13 @@ def build_context(symbol: str, horizon: int) -> dict | None:
     risk = float(model["total"]) if model is not None else None
     signals = signal_rows(frame)
     tech_label, tech_score = verdict_label([ok for _, ok in signals])
+    deep = deep_analysis.symbol_deep(symbol, close, info)
     comp = composite_score(
-        tech_score / 4 * 100, fund["score_pct"], news["score"] if news["count"] else None, risk
+        tech_score / 4 * 100,
+        fund["score_pct"],
+        news["score"] if news["count"] else None,
+        risk,
+        deep["score"],
     )
     forecast = analog_forecast(close, horizon)
     plan = trade_plan(frame, fund, risk, comp["label"])
@@ -182,6 +188,7 @@ def build_context(symbol: str, horizon: int) -> dict | None:
         "forecast": forecast,
         "plan": plan,
         "risk": risk,
+        "deep": deep,
     }
 
 
@@ -368,7 +375,12 @@ def render_news(analysis: dict, limit: int = NEWS_LIMIT) -> None:
             title_html = title
         source = html_lib.escape(item.get("publisher") or "")
         when = relative_time(item.get("published") or "")
-        meta = " · ".join(part for part in (source, when) if part)
+        meta_parts = [part for part in (source, when) if part]
+        if item.get("impact"):
+            meta_parts.append(f"اثر {item['impact']} از ۱۰۰")
+        if item.get("horizon"):
+            meta_parts.append(f"افق {item['horizon']}")
+        meta = " · ".join(meta_parts)
         tone = tone_class.get(item.get("tone", 0), "neu")
         label = html_lib.escape(item.get("label") or "خنثی")
         cards.append(
