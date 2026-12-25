@@ -67,4 +67,4 @@ borderColor = "#334155"
 primaryColor = "#60A5FA"
 
 [server]
-enableAgentApi = true
+enableAgentApi = false
