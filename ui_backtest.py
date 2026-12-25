@@ -5,6 +5,9 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from adaptive_optimizer import optimize_rsi_walk_forward
+from market_data import indicators
+
 from backtest_engine import METHOD_LABELS, annual_returns, backtest_methods, drawdown_series
 from settings_tools import load_plugins
 from ui_common import safe_choice, time_chart
@@ -279,3 +282,33 @@ def backtest_panel(symbols: tuple[str, ...]) -> None:
         )
         for problem in problems:
             st.caption(problem)
+
+        st.divider()
+        st.subheader("بهینه‌سازی تطبیقی پارامترهای استراتژی RSI", anchor=False)
+        st.caption(
+            "این ابزار پارامترهای RSI را در محدوده‌ی محدود جست‌وجو می‌کند؛ "
+            "۶۰٪ میانی تاریخچه برای اعتبارسنجی زمانی و ۲۰٪ پایانی فقط برای آزمون نهایی نگه داشته می‌شود. "
+            "پارامترها خودکار روی معامله‌ی واقعی اعمال نمی‌شوند."
+        )
+        optimizer_symbol = safe_choice("نماد بهینه‌سازی", list(closes), "bt_optimizer_symbol")
+        if st.button("اجرای بهینه‌سازی Walk-forward", key="run_rsi_optimizer",
+                     icon=":material/tune:"):
+            try:
+                opt_frame = indicators(closes[optimizer_symbol])
+                report = optimize_rsi_walk_forward(opt_frame, fee_pct=float(fee_pct) / 100)
+            except (ValueError, KeyError) as exc:
+                st.warning(str(exc))
+            else:
+                st.write("**پارامتر منتخب:**", report["params"])
+                st.write("**وضعیت انتخاب:**", "پارامتر جایگزین در اعتبارسنجی بهتر بود." if report["status"] == "candidate_selected" else "پارامتر پایه حفظ شد.")
+                st.write("**آزمون نهایی خارج از نمونه:**")
+                holdout_table = pd.DataFrame([
+                    {"مدل": "پارامتر منتخب", **report["holdout"]["candidate"]},
+                    {"مدل": "RSI پایه (30/70)", **report["holdout"]["baseline"]},
+                ])
+                st.dataframe(holdout_table, hide_index=True, use_container_width=True)
+                if report["holdout_pass"]:
+                    st.info("آزمون نهایی از حداقل شروط داخلی عبور کرد؛ این نتیجه هنوز مجوز معامله‌ی واقعی نیست.")
+                else:
+                    st.warning("آزمون نهایی ضعیف است؛ این پارامترها را فعال نکن. نسخه‌ی پایه حفظ شود.")
+                st.caption(report["warning"])
