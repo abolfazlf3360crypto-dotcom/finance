@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import html
+import re
+import urllib.request
 import warnings
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 
 import pandas as pd
 import streamlit as st
@@ -43,8 +48,47 @@ INFO_FIELDS = (
     "pegRatio",
     "navPrice",
     "expenseRatio",
+    "enterpriseToEbitda",
+    "enterpriseToRevenue",
+    "priceToSalesTrailing12Months",
+    "currentRatio",
+    "quickRatio",
+    "returnOnAssets",
+    "totalDebt",
+    "totalCash",
+    "revenuePerShare",
+    "earningsQuarterlyGrowth",
+    "payoutRatio",
+    "shortPercentOfFloat",
+    "grossMargins",
+    "operatingCashflow",
+    "ebitda",
+    "trailingAnnualDividendYield",
 )
 MACRO_CODES = ("T10Y2Y", "T10Y3M", "USREC", "UNRATE", "ICSA", "BAMLH0A0HYM2")
+# Less-known FRED series: inflation expectations, real yield, broad dollar,
+# financial conditions, consumer mood and mortgage rate.
+EXTRA_CODES = ("T10YIE", "DFII10", "DTWEXBGS", "NFCI", "UMCSENT", "MORTGAGE30US", "T5YIE", "DCOILWTICO")
+RSS_FEEDS = (
+    ("فدرال رزرو", "https://www.federalreserve.gov/feeds/press_all.xml"),
+    ("بانک مرکزی اروپا", "https://www.ecb.europa.eu/rss/press.html"),
+    ("CNBC اقتصاد", "https://www.cnbc.com/id/10000664/device/rss/rss.html"),
+    ("CNBC بازارها", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
+    ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+)
+MACRO_NEWS_TICKERS = ("SPY", "^TNX", "DX-Y.NYB", "GC=F", "CL=F", "JPY=X")
+MACRO_NEWS_WORDS = (
+    "fed", "federal reserve", "fomc", "inflation", "cpi", "ppi", "pce", "jobs report", "payroll",
+    "unemployment", "rate cut", "rate hike", "interest rate", "yield", "treasury", "dollar", "oil",
+    "opec", "gold", "yen", "bank of japan", "boj", "tariff", "recession", "s&p 500", "nasdaq",
+    "dow jones", "vix", "bitcoin", "crypto", "economy", "economic", "stocks", "markets", "wall street",
+)
+# Yahoo ticker news is kept only from recognised newsrooms, not promotional stock blogs.
+YAHOO_TRUSTED = {
+    "reuters", "associated press", "ap", "bloomberg", "cnbc", "marketwatch", "financial times", "barron's",
+    "the wall street journal", "yahoo finance", "business insider", "investing.com", "bbc", "the economist",
+    "barchart", "benzinga", "the new york times", "washington post", "fortune", "forbes",
+}
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -77,6 +121,112 @@ def load_macro() -> dict:
         else:
             series[code] = values
     return {"series": series, "problems": problems}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def load_macro_extra() -> dict:
+    """Extra FRED series that most simple dashboards do not show."""
+    series: dict[str, pd.Series] = {}
+    problems: list[str] = []
+
+    def fetch(code: str):
+        try:
+            return code, load_fred(code), None
+        except Exception as exc:  # noqa: BLE001 - shown to the user as text
+            return code, None, exc
+
+    with ThreadPoolExecutor(max_workers=len(EXTRA_CODES)) as pool:
+        results = list(pool.map(fetch, EXTRA_CODES))
+    for code, values, error in results:
+        if error is not None or values is None:
+            problems.append(f"{code}: {error}")
+        else:
+            series[code] = values
+    return {"series": series, "problems": problems}
+
+
+def _clean_text(raw: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", raw or "")
+    return " ".join(html.unescape(text).split())
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_feed(name: str, url: str) -> list[dict]:
+    """Headlines from one RSS feed, with errors turned into an empty list."""
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/rss+xml, */*"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            root = ET.fromstring(response.read())
+    except Exception:  # noqa: BLE001 - an optional feed must not break the page
+        return []
+    items: list[dict] = []
+    for node in root.iter("item"):
+        title = _clean_text("".join(node.findtext("title") or ""))
+        if not title:
+            continue
+        link = "".join(node.findtext("link") or "").strip()
+        summary = _clean_text("".join(node.findtext("description") or ""))[:400]
+        published = "".join(node.findtext("pubDate") or "").strip()
+        try:
+            published = parsedate_to_datetime(published).isoformat()
+        except (TypeError, ValueError):
+            pass
+        items.append({"title": title, "summary": summary, "publisher": name, "url": link, "published": published})
+        if len(items) >= 10:
+            break
+    return items
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_macro_news() -> list[dict]:
+    """Macro headlines from several feeds plus Yahoo news of macro tickers."""
+    def feed(item):
+        return load_feed(item[0], item[1])
+
+    with ThreadPoolExecutor(max_workers=len(RSS_FEEDS) + 1) as pool:
+        feed_results = list(pool.map(feed, RSS_FEEDS))
+        ticker_lists = list(pool.map(load_news, MACRO_NEWS_TICKERS))
+    combined: list[dict] = []
+    for (name, _), group in zip(RSS_FEEDS, feed_results):
+        weight = 1.2 if name in {"فدرال رزرو", "بانک مرکزی اروپا"} else 1.0
+        combined.extend({**item, "source_weight": weight, "origin": "feed"} for item in group)
+    for group in ticker_lists:
+        for item in group:
+            if str(item.get("publisher") or "").strip().lower() not in YAHOO_TRUSTED:
+                continue
+            text = f"{item.get('title', '')} {item.get('summary', '')}".lower()
+            if not any(word in text for word in MACRO_NEWS_WORDS):
+                continue
+            combined.append({**item, "source_weight": 0.85, "origin": "yahoo"})
+    seen: set[str] = set()
+    per_source: dict[str, int] = {}
+    unique: list[dict] = []
+    for item in combined:
+        key = re.sub(r"[^a-z0-9؀-ۿ]+", "", str(item.get("title") or "").lower())[:80]
+        if not key or key in seen:
+            continue
+        source = str(item.get("publisher") or "")
+        if per_source.get(source, 0) >= 5:
+            continue
+        seen.add(key)
+        per_source[source] = per_source.get(source, 0) + 1
+        unique.append(item)
+
+    def moment(item):
+        raw = str(item.get("published") or "")
+        for parse in (
+            lambda: datetime.fromisoformat(raw.replace("Z", "+00:00")),
+            lambda: parsedate_to_datetime(raw),
+        ):
+            try:
+                stamp = pd.Timestamp(parse())
+            except (TypeError, ValueError):
+                continue
+            return stamp.tz_localize(None) if stamp.tzinfo is not None else stamp
+        return pd.Timestamp(0)
+
+    unique.sort(key=moment, reverse=True)
+    return unique[:60]
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
