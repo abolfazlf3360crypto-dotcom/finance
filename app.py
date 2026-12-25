@@ -3,6 +3,7 @@ from __future__ import annotations
 import streamlit as st
 
 from settings_tools import load_watchlist
+from ui_adaptive import adaptive_panel
 from ui_ai import ai_panel
 from ui_backtest import backtest_panel
 from ui_common import HORIZONS, WINDOWS, apply_style, parse_symbols
@@ -70,7 +71,9 @@ chosen = parse_symbols(symbols_text)
 chosen_tuple = tuple(chosen)
 horizon_days = HORIZONS[horizon_label]
 
-tab_dash, tab_ai, tab_bt, tab_settings = st.tabs(["داشبورد", "هوش مصنوعی", "بک تست و حساب دمو", "تنظیمات"])
+tab_dash, tab_ai, tab_bt, tab_adaptive, tab_settings = st.tabs(
+    ["داشبورد", "هوش مصنوعی", "بک تست و حساب دمو", "موتور تطبیقی", "تنظیمات"]
+)
 
 with tab_dash:
     st.header("تحلیل امروز", icon=":material/insights:", anchor=False, text_alignment="right")
@@ -105,6 +108,10 @@ with tab_ai:
 with tab_bt:
     st.header("بک تست و حساب دمو", icon=":material/science:", anchor=False, text_alignment="right")
     backtest_panel(chosen_tuple)
+
+with tab_adaptive:
+    st.header("موتور تطبیقی چنداستراتژی", icon=":material/autorenew:", anchor=False, text_alignment="right")
+    adaptive_panel(chosen_tuple)
 
 with tab_settings:
     st.header("تنظیمات و کدها", icon=":material/settings:", anchor=False, text_alignment="right")
