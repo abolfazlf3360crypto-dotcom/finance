@@ -25,7 +25,7 @@ STATE_PATH = APP_DIR / "paper_account.json"
 METHODS = ("buy_hold", "trend", "rsi", "macd", "technical", "full")
 # The first run starts the accounts six months back, so there is an immediate
 # record to rank; from then on the same accounts keep moving forward.
-LOOKBACK_DAYS = 180
+LOOKBACK_DAYS = 0
 STAT_KEYS = (
     "بازده کل ٪",
     "بازده سالانه ٪",
