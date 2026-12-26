@@ -109,6 +109,8 @@ def method_positions(
     fair_value: float | None = None,
 ) -> pd.Series:
     """Target weight series for one built-in method."""
+    # A current fair-value estimate is not point-in-time data for historical bars.
+    fair_value = None
     close = frame["close"]
     if name == "buy_hold":
         return pd.Series(1.0, index=frame.index)
