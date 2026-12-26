@@ -22,7 +22,7 @@ from settings_tools import load_plugins, load_watchlist, plugin_positions
 
 APP_DIR = Path(__file__).resolve().parent
 STATE_PATH = APP_DIR / "paper_account.json"
-METHODS = ("buy_hold", "trend", "rsi", "macd", "technical", "full")
+METHODS = ("buy_hold", "trend", "rsi", "macd", "technical")
 # The first run starts the accounts six months back, so there is an immediate
 # record to rank; from then on the same accounts keep moving forward.
 LOOKBACK_DAYS = 0
