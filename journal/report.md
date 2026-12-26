@@ -1,0 +1,55 @@
+# Forward test, 2026-12-26
+
+```
+ symbol    method  days  trades  return_%  buy_hold_%  max_dd_%   status
+ 6758.T  buy_hold     1       0       0.0         0.0       0.0 unproven
+ 6758.T      macd     1       0       0.0         0.0       0.0 unproven
+ 6758.T       rsi     1       0       0.0         0.0       0.0 unproven
+ 6758.T technical     1       0       0.0         0.0       0.0 unproven
+ 6758.T     trend     1       0       0.0         0.0       0.0 unproven
+ 7203.T  buy_hold     1       0       0.0         0.0       0.0 unproven
+ 7203.T      macd     1       0       0.0         0.0       0.0 unproven
+ 7203.T       rsi     1       0       0.0         0.0       0.0 unproven
+ 7203.T technical     1       0       0.0         0.0       0.0 unproven
+ 7203.T     trend     1       0       0.0         0.0       0.0 unproven
+   AAPL  buy_hold     1       0       0.0         0.0       0.0 unproven
+   AAPL      macd     1       0       0.0         0.0       0.0 unproven
+   AAPL       rsi     1       0       0.0         0.0       0.0 unproven
+   AAPL technical     1       0       0.0         0.0       0.0 unproven
+   AAPL     trend     1       0       0.0         0.0       0.0 unproven
+BTC-USD  buy_hold     1       0       0.0         0.0       0.0 unproven
+BTC-USD      macd     1       0       0.0         0.0       0.0 unproven
+BTC-USD       rsi     1       0       0.0         0.0       0.0 unproven
+BTC-USD technical     1       0       0.0         0.0       0.0 unproven
+BTC-USD     trend     1       0       0.0         0.0       0.0 unproven
+ETH-USD  buy_hold     1       0       0.0         0.0       0.0 unproven
+ETH-USD      macd     1       0       0.0         0.0       0.0 unproven
+ETH-USD       rsi     1       0       0.0         0.0       0.0 unproven
+ETH-USD technical     1       0       0.0         0.0       0.0 unproven
+ETH-USD     trend     1       0       0.0         0.0       0.0 unproven
+   GC=F  buy_hold     1       0       0.0         0.0       0.0 unproven
+   GC=F      macd     1       0       0.0         0.0       0.0 unproven
+   GC=F       rsi     1       0       0.0         0.0       0.0 unproven
+   GC=F technical     1       0       0.0         0.0       0.0 unproven
+   GC=F     trend     1       0       0.0         0.0       0.0 unproven
+   MSFT  buy_hold     1       0       0.0         0.0       0.0 unproven
+   MSFT      macd     1       0       0.0         0.0       0.0 unproven
+   MSFT       rsi     1       0       0.0         0.0       0.0 unproven
+   MSFT technical     1       0       0.0         0.0       0.0 unproven
+   MSFT     trend     1       0       0.0         0.0       0.0 unproven
+   NVDA  buy_hold     1       0       0.0         0.0       0.0 unproven
+   NVDA      macd     1       0       0.0         0.0       0.0 unproven
+   NVDA       rsi     1       0       0.0         0.0       0.0 unproven
+   NVDA technical     1       0       0.0         0.0       0.0 unproven
+   NVDA     trend     1       0       0.0         0.0       0.0 unproven
+    SPY  buy_hold     1       0       0.0         0.0       0.0 unproven
+    SPY      macd     1       0       0.0         0.0       0.0 unproven
+    SPY       rsi     1       0       0.0         0.0       0.0 unproven
+    SPY technical     1       0       0.0         0.0       0.0 unproven
+    SPY     trend     1       0       0.0         0.0       0.0 unproven
+  ^N225  buy_hold     1       0       0.0         0.0       0.0 unproven
+  ^N225      macd     1       0       0.0         0.0       0.0 unproven
+  ^N225       rsi     1       0       0.0         0.0       0.0 unproven
+  ^N225 technical     1       0       0.0         0.0       0.0 unproven
+  ^N225     trend     1       0       0.0         0.0       0.0 unproven
+```
