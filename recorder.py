@@ -1,0 +1,121 @@
+"""Daily forward test: record signals once, then score them with next-day execution."""
+from datetime import datetime, timezone
+from pathlib import Path
+import pandas as pd
+import backtest_engine as engine
+import sources
+from market_data import indicators, load_bars, load_news
+from settings_tools import load_watchlist
+
+DIR = Path(__file__).resolve().parent / "journal"
+SIGNALS, NEWS, REPORT = DIR / "signals.csv", DIR / "news.csv", DIR / "report.md"
+EXTRA = ["SPY", "^N225", "BTC-USD", "ETH-USD", "GC=F"]
+METHODS = ["buy_hold", "trend", "rsi", "macd", "technical"]
+FEE = 0.001
+CATEGORIES = {
+    "earnings": ("earnings", "revenue", "guidance", "profit"),
+    "rates": ("fed", "boj", "rate", "inflation", "cpi"),
+    "legal": ("lawsuit", "probe", "antitrust", "regulat", "tariff"),
+    "deal": ("acquire", "acquisition", "merger", "partnership", "buyback"),
+}
+
+def completed_bars(symbol):
+    bars = load_bars(symbol, "5y")
+    if bars.empty:
+        return bars
+    bars.index = pd.to_datetime(bars.index).tz_localize(None).normalize()
+    now = datetime.now(timezone.utc)
+    if bars.index[-1].date() >= now.date() and (symbol.endswith("-USD") or now.hour < 22):
+        bars = bars.iloc[:-1]
+    return bars
+
+def append(path, rows, keys):
+    old = pd.read_csv(path, dtype=str) if path.exists() else pd.DataFrame()
+    both = pd.concat([old, pd.DataFrame(rows, dtype=str)], ignore_index=True)
+    if len(both):
+        both = both.drop_duplicates(keys, keep="first")
+        both.to_csv(path, index=False)
+    return both
+
+def score(signals, prices):
+    rows = []
+    for (symbol, method), group in signals.groupby(["symbol", "method"]):
+        close = prices.get(symbol)
+        if close is None:
+            continue
+        pos = pd.Series(group.position.astype(float).values, index=pd.to_datetime(group.bar))
+        close = close[close.index >= pos.index.min()]
+        held = pos.reindex(close.index).ffill().shift(2).fillna(0)
+        change = close.pct_change().fillna(0)
+        r = held * change - held.diff().abs().fillna(0) * FEE
+        equity = (1 + r).cumprod()
+        total = (equity.iloc[-1] - 1) * 100 if len(r) else 0
+        hold = (close.iloc[-1] / close.iloc[0] - 1) * 100 if len(close) else 0
+        dd = (equity / equity.cummax().clip(lower=1) - 1).min() * 100 if len(r) else 0
+        trades, days = int((held.diff() > 0).sum()), len(close)
+        ok = days >= 120 and trades >= 10 and total > max(hold, 0) and dd > -25
+        rows.append({"symbol": symbol, "method": method, "days": days, "trades": trades,
+                     "return_%": round(total, 1), "buy_hold_%": round(hold, 1),
+                     "max_dd_%": round(dd, 1), "status": "candidate" if ok else "unproven"})
+    return pd.DataFrame(rows)
+
+def news_impact(news, prices, horizon=5):
+    rows = []
+    for item in news.drop_duplicates(["symbol", "seen", "category"]).itertuples():
+        bench = "^N225" if item.symbol.endswith(".T") else "SPY"
+        close, market = prices.get(item.symbol), prices.get(bench)
+        if close is None or market is None or item.symbol == bench:
+            continue
+        after = close[close.index > pd.Timestamp(item.seen)]
+        if len(after) <= horizon:
+            continue
+        base = market.reindex([after.index[0], after.index[horizon]], method="ffill")
+        move = after.iloc[horizon] / after.iloc[0] - 1 - (base.iloc[1] / base.iloc[0] - 1)
+        rows.append({"category": item.category, "excess_%": move * 100})
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).groupby("category")["excess_%"].agg(
+        cases="count", average="mean", typical_size=lambda s: s.abs().median()
+    ).round(2)
+
+def main():
+    DIR.mkdir(exist_ok=True)
+    today = datetime.now(timezone.utc).date().isoformat()
+    prices, signals, headlines = {}, [], []
+    for symbol in dict.fromkeys(list(load_watchlist()) + EXTRA):
+        try:
+            bars = completed_bars(symbol)
+            if len(bars) < 260:
+                print("skipped (not enough data):", symbol)
+                continue
+            close = prices[symbol] = bars["Close" if "Close" in bars else "close"].astype(float)
+            frame = indicators(close, bars)
+            for method in METHODS:
+                signals.append({"symbol": symbol, "method": method,
+                    "bar": close.index[-1].date().isoformat(),
+                    "position": float(engine.method_positions(method, frame).iloc[-1]),
+                    "recorded": today})
+            for item in load_news(symbol):
+                title = item.get("title", "")
+                words = title.lower()
+                category = next((c for c, keys in CATEGORIES.items()
+                                 if any(k in words for k in keys)), "other")
+                headlines.append({"symbol": symbol, "title": title,
+                                  "category": category, "seen": today})
+        except Exception as error:
+            print("failed:", symbol, error)
+    if not prices:
+        raise SystemExit("No price data; nothing recorded.")
+    all_signals = append(SIGNALS, signals, ["symbol", "method", "bar"])
+    all_news = append(NEWS, headlines, ["symbol", "title"])
+    append(DIR / "sources.csv", sources.collect(today), ["seen", "name"])
+    result = score(all_signals, prices)
+    impact = news_impact(all_news, prices) if len(all_news) else pd.DataFrame()
+    report = f"# Forward test, {today}\n\n```\n{result.to_string(index=False)}\n```\n"
+    if len(impact):
+        report += f"\n## News: 5-day move vs market\n\n```\n{impact.to_string()}\n```\n"
+    REPORT.write_text(report, encoding="utf-8")
+    print(report)
+
+if __name__ == "__main__":
+    main()
