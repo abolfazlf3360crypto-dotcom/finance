@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import streamlit as st
 
 from settings_tools import load_watchlist
@@ -12,6 +14,12 @@ from ui_deep import deep_panel
 from ui_markets import markets_panel
 from ui_paper import paper_panel
 from ui_settings import settings_panel
+
+try:
+    _safe_setting = st.secrets.get("APP_CLOUD_SAFE_MODE", "true")
+except Exception:
+    _safe_setting = os.getenv("APP_CLOUD_SAFE_MODE", "true")
+CLOUD_SAFE_MODE = str(_safe_setting).strip().lower() not in {"0", "false", "no", "off"}
 
 st.set_page_config(page_title="دیده‌بان بازار", layout="wide")
 apply_style()
@@ -110,7 +118,10 @@ with tab_deep:
 
 with tab_ai:
     st.header("تحلیل با هوش مصنوعی", icon=":material/auto_awesome:", anchor=False, text_alignment="right")
-    ai_panel(chosen_tuple, horizon_days)
+    if CLOUD_SAFE_MODE:
+        st.warning("عامل هوش مصنوعی در نسخه‌ی ابری غیرفعال است؛ نسخه‌ی فعلی امکان تغییر فایل‌های برنامه و اجرای کد شخصی دارد.")
+    else:
+        ai_panel(chosen_tuple, horizon_days)
 
 with tab_bt:
     st.header("بک تست و حساب دمو", icon=":material/science:", anchor=False, text_alignment="right")
