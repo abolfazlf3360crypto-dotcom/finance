@@ -21,3 +21,21 @@ def test_journal_is_never_rewritten(tmp_path):
     path = tmp_path / "j.csv"
     recorder.append(path, [{"k": "a", "v": "1"}], ["k"])
     assert recorder.append(path, [{"k": "a", "v": "2"}], ["k"]).v.tolist() == ["1"]
+
+
+def test_adaptive_decides_on_the_newest_bar():
+    full = adaptive.run(CLOSE)["target"]
+    for end in (1260, 1261):  # on and just after a rebalance boundary
+        last = adaptive.run(CLOSE.iloc[:end])["target"]
+        assert last.iloc[-1] == full.loc[last.index[-1]]
+
+
+def test_dashboard_score_and_adaptive_are_recorded(monkeypatch):
+    import ui_common
+
+    comp = {"score": 70.0, "label": "مثبت", "parts": [{"جزء": "فنی", "امتیاز (۰–۱۰۰)": 75.0}]}
+    monkeypatch.setattr(ui_common, "build_context", lambda s, h: {"composite": comp})
+    monkeypatch.setattr(recorder, "load_close", lambda s, p: CLOSE.copy())
+    signals, scores = recorder.dashboard_signals("X", CLOSE.index[-1], "2026-01-01")
+    assert [s["method"] for s in signals] == ["composite", "adaptive"]
+    assert scores[0]["technical"] == 75.0 and scores[0]["news"] is None

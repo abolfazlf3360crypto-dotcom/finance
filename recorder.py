@@ -1,14 +1,17 @@
 """Daily forward test: record signals once, then score them with next-day execution."""
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
+import adaptive
 import backtest_engine as engine
 import sources
-from market_data import indicators, load_bars, load_news
+from market_data import indicators, load_bars, load_close, load_news
 from settings_tools import load_watchlist
 
 DIR = Path(__file__).resolve().parent / "journal"
 SIGNALS, NEWS, REPORT = DIR / "signals.csv", DIR / "news.csv", DIR / "report.md"
+SCORES = DIR / "scores.csv"
 EXTRA = ["SPY", "^N225", "BTC-USD", "ETH-USD", "GC=F"]
 METHODS = ["buy_hold", "trend", "rsi", "macd", "technical"]
 FEE = 0.001
@@ -28,6 +31,38 @@ def completed_bars(symbol):
     if bars.index[-1].date() >= now.date() and (symbol.endswith("-USD") or now.hour < 22):
         bars = bars.iloc[:-1]
     return bars
+
+def dashboard_signals(symbol, last_bar, today):
+    """Record what the dashboard itself shows, plus the adaptive engine's stance."""
+    from ui_common import build_context  # the same code path the user sees
+
+    signals, scores = [], []
+    base = {"symbol": symbol, "bar": last_bar.date().isoformat(), "recorded": today}
+    try:
+        context = build_context(symbol, 20)
+        comp = context["composite"] if context else None
+        if comp and comp["score"] is not None:
+            parts = {p["جزء"]: p["امتیاز (۰–۱۰۰)"] for p in comp["parts"]}
+            signals.append({**base, "method": "composite", "position": float(comp["score"] >= 62)})
+            # A missing part stays empty, so a reweighted score can be told apart later.
+            names = {"technical": "فنی", "fundamental": "بنیادی", "news": "اخبار",
+                     "macro": "محیط کلان", "relation": "رابطه بازار"}
+            scores.append({**base, "score": round(comp["score"], 1), "label": comp["label"],
+                           **{key: parts.get(name) for key, name in names.items()},
+                           "code": os.environ.get("GITHUB_SHA", "")[:7]})
+    except Exception as error:  # noqa: BLE001
+        print("composite failed:", symbol, error)
+    try:
+        close = load_close(symbol, "max").dropna()
+        close.index = pd.to_datetime(close.index).tz_localize(None).normalize()
+        close = close[close.index <= last_bar]
+        if len(close) > 756 + 252:
+            target = adaptive.run(close)["target"]
+            signals.append({**base, "method": "adaptive", "position": float(target.iloc[-1])})
+    except Exception as error:  # noqa: BLE001
+        print("adaptive failed:", symbol, error)
+    return signals, scores
+
 
 def append(path, rows, keys):
     old = pd.read_csv(path, dtype=str) if path.exists() else pd.DataFrame()
@@ -81,7 +116,7 @@ def news_impact(news, prices, horizon=5):
 def main():
     DIR.mkdir(exist_ok=True)
     today = datetime.now(timezone.utc).date().isoformat()
-    prices, signals, headlines = {}, [], []
+    prices, signals, headlines, scores = {}, [], [], []
     for symbol in dict.fromkeys(list(load_watchlist()) + EXTRA):
         try:
             bars = completed_bars(symbol)
@@ -95,6 +130,9 @@ def main():
                     "bar": close.index[-1].date().isoformat(),
                     "position": float(engine.method_positions(method, frame).iloc[-1]),
                     "recorded": today})
+            extra, scored = dashboard_signals(symbol, close.index[-1], today)
+            signals += extra
+            scores += scored
             for item in load_news(symbol):
                 title = item.get("title", "")
                 words = title.lower()
@@ -107,6 +145,7 @@ def main():
     if not prices:
         raise SystemExit("No price data; nothing recorded.")
     all_signals = append(SIGNALS, signals, ["symbol", "method", "bar"])
+    append(SCORES, scores, ["symbol", "bar"])
     all_news = append(NEWS, headlines, ["symbol", "title"])
     append(DIR / "sources.csv", sources.collect(today), ["seen", "name"])
     result = score(all_signals, prices)
