@@ -39,3 +39,17 @@ def test_dashboard_score_and_adaptive_are_recorded(monkeypatch):
     signals, scores = recorder.dashboard_signals("X", CLOSE.index[-1], "2026-01-01")
     assert [s["method"] for s in signals] == ["composite", "adaptive"]
     assert scores[0]["technical"] == 75.0 and scores[0]["news"] is None
+
+
+def test_news_labels_are_validated(monkeypatch):
+    import newsclass
+
+    items = [{"symbol": "X", "title": "Analyst upgrades X"}, {"symbol": "X", "title": "Accurate weather"}]
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert [x["category"] for x in newsclass.classify(items)] == ["analyst", "other"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(newsclass, "ask_model", lambda batch, key: [
+        {"i": 0, "category": "deal", "direction": 1, "strength": 2, "relevant": 1},
+        {"i": 1, "category": "buy now", "direction": 9, "strength": 1, "relevant": 1}])
+    first, second = newsclass.classify(items)
+    assert first["category"] == "deal" and second["classifier"] == "rules"

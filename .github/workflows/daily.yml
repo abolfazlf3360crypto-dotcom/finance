@@ -18,6 +18,7 @@ jobs:
       - run: python recorder.py
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       - run: |
           git config user.name "forward-test"
           git config user.email "actions@users.noreply.github.com"

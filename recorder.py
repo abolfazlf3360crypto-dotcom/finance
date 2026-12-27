@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import adaptive
 import backtest_engine as engine
+import newsclass
 import sources
 from market_data import indicators, load_bars, load_close, load_news
 from settings_tools import load_watchlist
@@ -15,12 +16,6 @@ SCORES = DIR / "scores.csv"
 EXTRA = ["SPY", "^N225", "BTC-USD", "ETH-USD", "GC=F"]
 METHODS = ["buy_hold", "trend", "rsi", "macd", "technical"]
 FEE = 0.001
-CATEGORIES = {
-    "earnings": ("earnings", "revenue", "guidance", "profit"),
-    "rates": ("fed", "boj", "rate", "inflation", "cpi"),
-    "legal": ("lawsuit", "probe", "antitrust", "regulat", "tariff"),
-    "deal": ("acquire", "acquisition", "merger", "partnership", "buyback"),
-}
 
 def completed_bars(symbol):
     bars = load_bars(symbol, "5y")
@@ -95,8 +90,11 @@ def score(signals, prices):
     return pd.DataFrame(rows)
 
 def news_impact(news, prices, horizon=5):
+    """Move against the market after each labelled event, and how often the label was right."""
+    news = news.reindex(columns=["symbol", "seen", "category", "direction", "relevant", "classifier"])
+    news = news.fillna({"direction": 0, "relevant": 1, "classifier": "old"}).astype({"direction": float, "relevant": float})
     rows = []
-    for item in news.drop_duplicates(["symbol", "seen", "category"]).itertuples():
+    for item in news[news.relevant == 1].drop_duplicates(["symbol", "seen", "category", "direction"]).itertuples():
         bench = "^N225" if item.symbol.endswith(".T") else "SPY"
         close, market = prices.get(item.symbol), prices.get(bench)
         if close is None or market is None or item.symbol == bench:
@@ -105,13 +103,16 @@ def news_impact(news, prices, horizon=5):
         if len(after) <= horizon:
             continue
         base = market.reindex([after.index[0], after.index[horizon]], method="ffill")
-        move = after.iloc[horizon] / after.iloc[0] - 1 - (base.iloc[1] / base.iloc[0] - 1)
-        rows.append({"category": item.category, "excess_%": move * 100})
+        move = (after.iloc[horizon] / after.iloc[0] - 1 - (base.iloc[1] / base.iloc[0] - 1)) * 100
+        hit = float(move * item.direction > 0) * 100 if item.direction else float("nan")
+        rows.append({"category": item.category, "classifier": item.classifier,
+                     "direction": int(item.direction), "move": move, "hit": hit})
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).groupby("category")["excess_%"].agg(
-        cases="count", average="mean", typical_size=lambda s: s.abs().median()
-    ).round(2)
+    grouped = pd.DataFrame(rows).groupby(["classifier", "category", "direction"])
+    return grouped.agg(cases=("move", "count"), average=("move", "mean"),
+                       typical_size=("move", lambda s: s.abs().median()), hit_rate=("hit", "mean")).round(2)
+
 
 def main():
     DIR.mkdir(exist_ok=True)
@@ -135,17 +136,19 @@ def main():
             scores += scored
             for item in load_news(symbol):
                 title = item.get("title", "")
-                words = title.lower()
-                category = next((c for c, keys in CATEGORIES.items()
-                                 if any(k in words for k in keys)), "other")
-                headlines.append({"symbol": symbol, "title": title,
-                                  "category": category, "seen": today})
+                headlines.append({"symbol": symbol, "title": title, "seen": today})
         except Exception as error:
             print("failed:", symbol, error)
     if not prices:
         raise SystemExit("No price data; nothing recorded.")
     all_signals = append(SIGNALS, signals, ["symbol", "method", "bar"])
     append(SCORES, scores, ["symbol", "bar"])
+    # Label only headlines never recorded before: old rows are not relabelled with hindsight.
+    known = set()
+    if NEWS.exists():
+        known = set(map(tuple, pd.read_csv(NEWS, dtype=str)[["symbol", "title"]].values))
+    fresh = {(h["symbol"], h["title"]): h for h in headlines if h["title"]}
+    headlines = newsclass.classify([h for k, h in fresh.items() if k not in known])
     all_news = append(NEWS, headlines, ["symbol", "title"])
     append(DIR / "sources.csv", sources.collect(today), ["seen", "name"])
     result = score(all_signals, prices)
