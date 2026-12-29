@@ -1,75 +1,75 @@
-# Forward test, 2026-12-28
+# Forward test, 2026-12-29
 
 ```
  symbol    method  days  trades  return_%  buy_hold_%  max_dd_%   status
- 6758.T  adaptive     2       0       0.0        -0.7       0.0 unproven
- 6758.T  buy_hold     2       0       0.0        -0.7       0.0 unproven
- 6758.T composite     2       0       0.0        -0.7       0.0 unproven
- 6758.T      macd     2       0       0.0        -0.7       0.0 unproven
- 6758.T       rsi     2       0       0.0        -0.7       0.0 unproven
- 6758.T technical     2       0       0.0        -0.7       0.0 unproven
- 6758.T     trend     2       0       0.0        -0.7       0.0 unproven
- 7203.T  adaptive     2       0       0.0         0.3       0.0 unproven
- 7203.T  buy_hold     2       0       0.0         0.3       0.0 unproven
- 7203.T composite     2       0       0.0         0.3       0.0 unproven
- 7203.T      macd     2       0       0.0         0.3       0.0 unproven
- 7203.T       rsi     2       0       0.0         0.3       0.0 unproven
- 7203.T technical     2       0       0.0         0.3       0.0 unproven
- 7203.T     trend     2       0       0.0         0.3       0.0 unproven
-   AAPL  adaptive     2       0       0.0        -0.6       0.0 unproven
-   AAPL  buy_hold     2       0       0.0        -0.6       0.0 unproven
-   AAPL composite     2       0       0.0        -0.6       0.0 unproven
-   AAPL      macd     2       0       0.0        -0.6       0.0 unproven
-   AAPL       rsi     2       0       0.0        -0.6       0.0 unproven
-   AAPL technical     2       0       0.0        -0.6       0.0 unproven
-   AAPL     trend     2       0       0.0        -0.6       0.0 unproven
-BTC-USD  adaptive     2       0       0.0        -0.1       0.0 unproven
-BTC-USD  buy_hold     3       1      -0.2        -1.2      -0.2 unproven
-BTC-USD composite     2       0       0.0        -0.1       0.0 unproven
-BTC-USD      macd     3       1      -0.2        -1.2      -0.2 unproven
-BTC-USD       rsi     3       1      -0.2        -1.2      -0.2 unproven
-BTC-USD technical     3       0       0.0        -1.2       0.0 unproven
-BTC-USD     trend     3       0       0.0        -1.2       0.0 unproven
-ETH-USD  adaptive     2       0       0.0        -0.0       0.0 unproven
-ETH-USD  buy_hold     3       1      -0.1        -0.6      -0.1 unproven
-ETH-USD composite     2       0       0.0        -0.0       0.0 unproven
-ETH-USD      macd     3       1      -0.1        -0.6      -0.1 unproven
-ETH-USD       rsi     3       1      -0.1        -0.6      -0.1 unproven
-ETH-USD technical     3       0       0.0        -0.6       0.0 unproven
-ETH-USD     trend     3       0       0.0        -0.6       0.0 unproven
-   GC=F  adaptive     2       0       0.0        -1.1       0.0 unproven
-   GC=F  buy_hold     2       0       0.0        -1.1       0.0 unproven
-   GC=F composite     2       0       0.0        -1.1       0.0 unproven
-   GC=F      macd     2       0       0.0        -1.1       0.0 unproven
-   GC=F       rsi     2       0       0.0        -1.1       0.0 unproven
-   GC=F technical     2       0       0.0        -1.1       0.0 unproven
-   GC=F     trend     2       0       0.0        -1.1       0.0 unproven
-   MSFT  adaptive     2       0       0.0        -0.6       0.0 unproven
-   MSFT  buy_hold     2       0       0.0        -0.6       0.0 unproven
-   MSFT composite     2       0       0.0        -0.6       0.0 unproven
-   MSFT      macd     2       0       0.0        -0.6       0.0 unproven
-   MSFT       rsi     2       0       0.0        -0.6       0.0 unproven
-   MSFT technical     2       0       0.0        -0.6       0.0 unproven
-   MSFT     trend     2       0       0.0        -0.6       0.0 unproven
-   NVDA  adaptive     2       0       0.0         0.0       0.0 unproven
-   NVDA  buy_hold     2       0       0.0         0.0       0.0 unproven
-   NVDA composite     2       0       0.0         0.0       0.0 unproven
-   NVDA      macd     2       0       0.0         0.0       0.0 unproven
-   NVDA       rsi     2       0       0.0         0.0       0.0 unproven
-   NVDA technical     2       0       0.0         0.0       0.0 unproven
-   NVDA     trend     2       0       0.0         0.0       0.0 unproven
-    SPY  adaptive     2       0       0.0        -0.2       0.0 unproven
-    SPY  buy_hold     2       0       0.0        -0.2       0.0 unproven
-    SPY composite     2       0       0.0        -0.2       0.0 unproven
-    SPY      macd     2       0       0.0        -0.2       0.0 unproven
-    SPY       rsi     2       0       0.0        -0.2       0.0 unproven
-    SPY technical     2       0       0.0        -0.2       0.0 unproven
-    SPY     trend     2       0       0.0        -0.2       0.0 unproven
-  ^N225  adaptive     1       0       0.0         0.0       0.0 unproven
-  ^N225  buy_hold     1       0       0.0         0.0       0.0 unproven
-  ^N225 composite     1       0       0.0         0.0       0.0 unproven
-  ^N225      macd     1       0       0.0         0.0       0.0 unproven
-  ^N225       rsi     1       0       0.0         0.0       0.0 unproven
-  ^N225 technical     1       0       0.0         0.0       0.0 unproven
-  ^N225     trend     1       0       0.0         0.0       0.0 unproven
+ 6758.T  adaptive     3       0       0.0         0.0       0.0 unproven
+ 6758.T  buy_hold     3       1       0.6         0.0       0.0 unproven
+ 6758.T composite     3       1       0.6         0.0       0.0 unproven
+ 6758.T      macd     3       1       0.6         0.0       0.0 unproven
+ 6758.T       rsi     3       0       0.0         0.0       0.0 unproven
+ 6758.T technical     3       1       0.6         0.0       0.0 unproven
+ 6758.T     trend     3       1       0.6         0.0       0.0 unproven
+ 7203.T  adaptive     3       0       0.0         0.4       0.0 unproven
+ 7203.T  buy_hold     3       1      -0.0         0.4      -0.0 unproven
+ 7203.T composite     3       1      -0.0         0.4      -0.0 unproven
+ 7203.T      macd     3       1      -0.0         0.4      -0.0 unproven
+ 7203.T       rsi     3       0       0.0         0.4       0.0 unproven
+ 7203.T technical     3       1      -0.0         0.4      -0.0 unproven
+ 7203.T     trend     3       1      -0.0         0.4      -0.0 unproven
+   AAPL  adaptive     3       1      -0.2        -0.7      -0.2 unproven
+   AAPL  buy_hold     3       1      -0.2        -0.7      -0.2 unproven
+   AAPL composite     3       1      -0.2        -0.7      -0.2 unproven
+   AAPL      macd     3       1      -0.2        -0.7      -0.2 unproven
+   AAPL       rsi     3       0       0.0        -0.7       0.0 unproven
+   AAPL technical     3       1      -0.2        -0.7      -0.2 unproven
+   AAPL     trend     3       1      -0.2        -0.7      -0.2 unproven
+BTC-USD  adaptive     3       0       0.0        -0.7       0.0 unproven
+BTC-USD  buy_hold     4       1      -0.8        -1.8      -0.8 unproven
+BTC-USD composite     3       0       0.0        -0.7       0.0 unproven
+BTC-USD      macd     4       1      -0.8        -1.8      -0.8 unproven
+BTC-USD       rsi     4       1      -0.8        -1.8      -0.8 unproven
+BTC-USD technical     4       0       0.0        -1.8       0.0 unproven
+BTC-USD     trend     4       0       0.0        -1.8       0.0 unproven
+ETH-USD  adaptive     3       0       0.0        -0.3       0.0 unproven
+ETH-USD  buy_hold     4       1      -0.4        -0.9      -0.4 unproven
+ETH-USD composite     3       0       0.0        -0.3       0.0 unproven
+ETH-USD      macd     4       1      -0.4        -0.9      -0.4 unproven
+ETH-USD       rsi     4       1      -0.4        -0.9      -0.4 unproven
+ETH-USD technical     4       0       0.0        -0.9       0.0 unproven
+ETH-USD     trend     4       0       0.0        -0.9       0.0 unproven
+   GC=F  adaptive     3       0       0.0        -2.5       0.0 unproven
+   GC=F  buy_hold     3       1      -1.4        -2.5      -1.4 unproven
+   GC=F composite     3       0       0.0        -2.5       0.0 unproven
+   GC=F      macd     3       1      -1.4        -2.5      -1.4 unproven
+   GC=F       rsi     3       1      -1.4        -2.5      -1.4 unproven
+   GC=F technical     3       0       0.0        -2.5       0.0 unproven
+   GC=F     trend     3       0       0.0        -2.5       0.0 unproven
+   MSFT  adaptive     3       0       0.0        -1.0       0.0 unproven
+   MSFT  buy_hold     3       1      -0.5        -1.0      -0.5 unproven
+   MSFT composite     3       1      -0.5        -1.0      -0.5 unproven
+   MSFT      macd     3       1      -0.5        -1.0      -0.5 unproven
+   MSFT       rsi     3       1      -0.5        -1.0      -0.5 unproven
+   MSFT technical     3       1      -0.5        -1.0      -0.5 unproven
+   MSFT     trend     3       1      -0.5        -1.0      -0.5 unproven
+   NVDA  adaptive     3       0       0.0        -1.2       0.0 unproven
+   NVDA  buy_hold     3       1      -1.3        -1.2      -1.3 unproven
+   NVDA composite     3       1      -1.3        -1.2      -1.3 unproven
+   NVDA      macd     3       1      -1.3        -1.2      -1.3 unproven
+   NVDA       rsi     3       1      -1.3        -1.2      -1.3 unproven
+   NVDA technical     3       0       0.0        -1.2       0.0 unproven
+   NVDA     trend     3       0       0.0        -1.2       0.0 unproven
+    SPY  adaptive     3       1      -0.4        -0.5      -0.4 unproven
+    SPY  buy_hold     3       1      -0.4        -0.5      -0.4 unproven
+    SPY composite     3       1      -0.4        -0.5      -0.4 unproven
+    SPY      macd     3       1      -0.4        -0.5      -0.4 unproven
+    SPY       rsi     3       1      -0.4        -0.5      -0.4 unproven
+    SPY technical     3       1      -0.4        -0.5      -0.4 unproven
+    SPY     trend     3       1      -0.4        -0.5      -0.4 unproven
+  ^N225  adaptive     2       0       0.0        -0.5       0.0 unproven
+  ^N225  buy_hold     2       0       0.0        -0.5       0.0 unproven
+  ^N225 composite     2       0       0.0        -0.5       0.0 unproven
+  ^N225      macd     2       0       0.0        -0.5       0.0 unproven
+  ^N225       rsi     2       0       0.0        -0.5       0.0 unproven
+  ^N225 technical     2       0       0.0        -0.5       0.0 unproven
+  ^N225     trend     2       0       0.0        -0.5       0.0 unproven
 ```
