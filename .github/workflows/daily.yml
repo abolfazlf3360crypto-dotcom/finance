@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  issues: write
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -15,7 +16,11 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: pip install pytest==8.4.2 && python -m pytest -q tests
-      - run: python recorder.py
+      - name: Record
+        shell: bash  # pipefail: a crash still fails the job
+        run: |
+          python recorder.py | tee run.log
+          grep 'failed' run.log > journal/problems.txt || true
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -23,4 +28,16 @@ jobs:
           git config user.name "forward-test"
           git config user.email "actions@users.noreply.github.com"
           git add journal
-          git diff --cached --quiet || (git commit -m "Daily forward test" && git push)
+          git diff --cached --quiet || (git commit -m "Daily forward test" && git pull --rebase && git push)
+      - name: Alert
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STATUS: ${{ job.status }}
+        run: |
+          if [ "$STATUS" = "success" ] && [ ! -s journal/problems.txt ]; then exit 0; fi
+          title="Forward test needs attention"
+          body="Status: $STATUS. $RUN_URL"
+          number=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then gh issue comment "$number" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

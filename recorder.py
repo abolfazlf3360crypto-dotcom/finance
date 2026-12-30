@@ -181,6 +181,7 @@ def main():
     all_news = append(NEWS, headlines, ["symbol", "title"])
     append(DIR / "sources.csv", sources.collect(today), ["seen", "name"])
     result = score(all_signals, prices)
+    result.to_csv(DIR / "results.csv", index=False)
     impact = news_impact(all_news, prices) if len(all_news) else pd.DataFrame()
     report = f"# Forward test, {today}\n\n```\n{result.to_string(index=False)}\n```\n"
     if len(impact):
