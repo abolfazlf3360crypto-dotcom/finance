@@ -6,6 +6,7 @@ import pandas as pd
 import adaptive
 import backtest_engine as engine
 import newsclass
+import risk
 import sources
 from market_data import indicators, load_bars, load_close, load_news
 from settings_tools import load_watchlist
@@ -114,6 +115,34 @@ def news_impact(news, prices, horizon=5):
                        typical_size=("move", lambda s: s.abs().median()), hit_rate=("hit", "mean")).round(2)
 
 
+def record_portfolio(signals, prices, today):
+    """Size the day's signals and record the result; returns a short summary."""
+    path = DIR / "portfolio.csv"
+    try:
+        fx = completed_bars("JPY=X")
+        if len(fx):
+            prices = {**prices, "JPY=X": fx["Close" if "Close" in fx else "close"].astype(float)}
+    except Exception as error:  # noqa: BLE001 - Japanese shares are then left out
+        print("yen rate failed:", error)
+    table = risk.frame(prices)
+    old = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["date", "method", "symbol", "weight"])
+    rows, lines = [], []
+    for method in ("composite", "adaptive"):
+        wanted = {x["symbol"]: x["position"] for x in signals if x["method"] == method}
+        if not wanted:
+            continue
+        equity = risk.equity_curve(old[old.method == method], table)
+        fall = risk.drawdown_now(equity)
+        w = risk.weights(table, wanted, fall)
+        # Every signalled symbol gets a row, so a move to zero is recorded too.
+        rows += [{"date": today, "method": method, "symbol": k, "weight": round(float(w.get(k, 0)), 4)}
+                 for k in wanted if k in table]
+        total = (equity.iloc[-1] - 1) * 100 if len(equity) else 0.0
+        lines.append(f"{method}: invested {w.sum():.0%}, return {total:.1f}%, drawdown {fall:.1%}")
+    append(path, rows, ["date", "method", "symbol"])
+    return "\n".join(lines)
+
+
 def main():
     DIR.mkdir(exist_ok=True)
     today = datetime.now(timezone.utc).date().isoformat()
@@ -156,6 +185,8 @@ def main():
     report = f"# Forward test, {today}\n\n```\n{result.to_string(index=False)}\n```\n"
     if len(impact):
         report += f"\n## News: 5-day move vs market\n\n```\n{impact.to_string()}\n```\n"
+    portfolio = record_portfolio(signals, prices, today)
+    report += f"\n## Risk-managed portfolios\n\n```\n{portfolio}\n```\n"
     REPORT.write_text(report, encoding="utf-8")
     print(report)
 

@@ -53,3 +53,15 @@ def test_news_labels_are_validated(monkeypatch):
         {"i": 1, "category": "buy now", "direction": 9, "strength": 1, "relevant": 1}])
     first, second = newsclass.classify(items)
     assert first["category"] == "deal" and second["classifier"] == "rules"
+
+
+def test_risk_limits_and_brake():
+    import risk
+
+    names = ["A", "B", "C", "BTC-USD"]
+    moves = np.random.default_rng(5).normal(0, 0.02, (200, 4))
+    table = pd.DataFrame(100 * np.exp(moves.cumsum(axis=0)), columns=names, index=pd.bdate_range("2025-01-01", periods=200))
+    w = risk.weights(table, dict.fromkeys(names, 1))
+    assert w.max() <= risk.MAX_WEIGHT + 1e-9 and w["BTC-USD"] <= risk.MAX_CRYPTO + 1e-9 and w.sum() <= 1
+    assert risk.weights(table, dict.fromkeys(names, 1), drawdown=0.2).sum() == 0
+    assert risk.size_by_stop(10000, 100, 110) == 0
