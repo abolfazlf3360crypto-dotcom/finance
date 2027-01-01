@@ -1,0 +1,25 @@
+{
+ "taiwan": {
+  "title": "قرنطینه یا محاصره‌ی تایوان", "status": "فرضی: تا ۲۹ دسامبر ۲۰۲۶ محاصره‌ای اعلام نشده", "since": null,
+  "keywords": ["taiwan", "blockade", "quarantine", "tsmc", "strait"],
+  "chain": ["اختلال کشتیرانی و انرژی تایوان", "توقف یا کاهش تولید و بسته‌بندی TSMC", "کمبود تراشه برای طراحان", "عقب افتادن سرمایه‌گذاری مراکز داده و تولید دستگاه‌ها", "ریزش گسترده‌ی دارایی‌های پرریسک"],
+  "facts": [["TSMC در سه‌ماهه‌ی سوم ۲۰۲۶ حدود ۷۵٪ درآمد ریخته‌گری خالص (برآورد Counterpoint)", "https://hwbusters.com/freestyle/china-chip-manufacturing-euv-tsmc-asml/"],
+            ["سهم Nvidia از فروش ۲۰۲۶ شرکت TSMC حدود ۲۲٪ (برآورد JPMorgan، نه اعلام شرکت)", "https://fourweekmba.com/ai-nvidia-is-22-of-tsmcs-2026-sales-jpmorgan-estimates/"],
+            ["عملیات «اجرای قانون» چین در شرق تایوان، ۲۳ تا ۲۶ دسامبر", "https://www.aei.org/commentary/china-taiwan-update-december-29-2026/"]],
+  "impact": {"NVDA": -3, "AAPL": -3, "SPY": -2, "MSFT": -2, "^N225": -2, "6758.T": -2, "7203.T": -2, "BTC-USD": -2, "ETH-USD": -2, "GC=F": 2}
+ },
+ "cuba": {
+  "title": "حمله‌ی آمریکا به کوبا", "status": "رخ داده: ۲۸ دسامبر ۲۰۲۶؛ مقامات آمریکا آن را محدود خوانده‌اند", "since": "2026-12-28",
+  "keywords": ["cuba", "havana"],
+  "chain": ["ریسک ژئوپلیتیک کوتاه‌مدت", "اگر تشدید شود: واکنش روسیه یا چین", "آن‌گاه فرار از ریسک و تقاضای طلا"],
+  "facts": [["حمله‌ی هوایی به تأسیسات نظامی در هاوانا", "https://www.cbsnews.com/news/cuba-us-military-strikes/"]],
+  "impact": {"SPY": 0, "NVDA": 0, "AAPL": 0, "GC=F": 1}
+ },
+ "chip_controls": {
+  "title": "تشدید محدودیت صادرات تراشه به چین", "status": "جاری", "since": null,
+  "keywords": ["export control", "h200", "chip ban", "license"],
+  "chain": ["محدود شدن فروش تراشه‌ی پیشرفته به چین", "از دست رفتن بازار بالقوه", "تقویت رقبای داخلی چین"],
+  "facts": [["گزارش سالانه‌ی Nvidia: تا زمان انتشار، از مجوز H200 درآمدی ثبت نشده بود", "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"]],
+  "impact": {"NVDA": -2, "AAPL": -1, "SPY": -1}
+ }
+}

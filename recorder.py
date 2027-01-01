@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import adaptive
 import backtest_engine as engine
+import cycle
 import newsclass
 import risk
 import sources
@@ -180,6 +181,12 @@ def main():
     headlines = newsclass.classify([h for k, h in fresh.items() if k not in known])
     all_news = append(NEWS, headlines, ["symbol", "title"])
     append(DIR / "sources.csv", sources.collect(today), ["seen", "name"])
+    try:
+        _, stage, _ = cycle.current(load_close)
+        append(DIR / "cycle.csv", [{"month": stage.index[-1].date().isoformat(), "stage": int(stage.iloc[-1]),
+                                    "recorded": today}], ["month"])
+    except Exception as error:  # noqa: BLE001
+        print("cycle failed:", error)
     result = score(all_signals, prices)
     result.to_csv(DIR / "results.csv", index=False)
     impact = news_impact(all_news, prices) if len(all_news) else pd.DataFrame()

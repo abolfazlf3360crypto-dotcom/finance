@@ -5,3 +5,4 @@ custom/__pycache__/
 backups/
 *.pyc
 paper_account.json
+theses.csv
